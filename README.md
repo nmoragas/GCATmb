@@ -44,4 +44,4 @@ All scripts read input paths from `config.yml` / environment variable `GCATMB_DA
 
 ## Author
 
-___ (bioinformatics & analysis), ___ group, ___ institute. Contact: ___
+Núria Moragas Garcia
