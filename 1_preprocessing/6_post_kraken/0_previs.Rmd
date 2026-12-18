@@ -1,0 +1,202 @@
+---
+title: "POST KRAKEN_0_previs"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+
+
+*OBJECTIU* -> Després d'aplicar el pipline de shotgun (kraken+braken), s'ha de realitzar una sèrie de passos previs a l'anàlisis de diversitat. Inclou:
+
+
+  0 - previs.
+          a) Netejar taula (0 i modificació colnames)
+          b) ESTUDI COUNTS POST KRAKEN
+          
+  
+  1 - Normalització (genome lenght)
+  
+  2 - phyloseq object Creation:
+        Mínim ha de contenir:
+          1) taula abundància normalitzada per mida del genoma
+          2) taula taxonomia
+          3) metadadades (casos vs control)
+
+        
+        
+Següent pas -> anàlisis diversitat.
+
+     
+    
+```{r}
+library(phyloseq)
+library(tidyverse)
+library(vegan)
+library(coin)
+library(pheatmap)
+
+
+
+dir_data <- "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/out/"
+```
+
+
+```{r}
+# Loading data:
+#1.- A "bracken_abundance_species_mpa.txt" a primera filia hi ha un #clasification , s'elimina manualment
+#2.- Load data:
+# 
+
+species_kraken <- read.table(paste0(dir_data,"bracken_abundance_species_mpa.txt"), check.names = FALSE) 
+
+
+
+id_mostres <- read.table("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/data/Ids_GCATMicrobioma_BGI_Proquinorte_sexe_edat_1300.csv", sep = "\t", header = T)
+
+
+```
+
+
+# a) Netejar taula 
+
+```{r}
+# modificació colnames
+
+colnames(species_kraken) <-gsub("C_nohuman_Q20.report_bracken.txt", "", colnames(species_kraken))
+colnames(species_kraken) <-gsub("B_nohuman_Q20.report_bracken.txt", "", colnames(species_kraken))
+colnames(species_kraken) <-gsub("C_nohuman_Q20report_bracken.txt", "", colnames(species_kraken))
+colnames(species_kraken) <-gsub("B_nohuman_Q20report_bracken.txt", "", colnames(species_kraken))
+
+
+species_kraken
+
+
+
+# Comprovació mostres
+
+id_kraken <- colnames(species_kraken)
+
+
+table(id_kraken %in% id_mostres$id_icobiobanc)
+# TRUE 
+# 1300 
+
+#ok
+
+```
+
+
+
+
+
+
+
+
+## all 0 sp - NA
+
+```{r}
+
+table(rowSums(species_kraken) == 0)
+#FALSE 
+# 4628  
+# cap 
+# species_kraken <- species_kraken[!rowSums(species_kraken) == 0,]
+
+```
+
+
+```{r}
+# NA
+table(is.na(species_kraken))
+#  FALSE 
+# 6016400 
+
+```
+
+
+
+```{r}
+
+# Es guarda la taula amb les mostres ja eliminades
+
+write.table(species_kraken,"0_bracken_abundance_species_mpa_net.txt", col.names =T, sep = "\t")
+#species_kraken <- read.table("bracken_abundance_species_mpa_net.txt", header = T, sep = "\t")
+```
+
+
+
+
+#b) ESTUDI COUNTS POST KRAKEN
+
+
+```{r}
+
+
+#Sumar files
+n_count <- rowSums(t_species_kraken)
+
+
+# Crear nova taula
+table_count <- data_frame(rownames = rownames(t_species_kraken), n_count = n_count)
+
+
+
+
+
+
+colnames(table_count) <- c("sample_ID", "n_counts")
+
+table_count
+
+summary(table_count)
+
+table_count[table_count$n_counts <= 5000000 ,]
+```
+
+
+
+```{r}
+# PLOT
+
+# save the plot as p
+p <- ggplot(table_count, aes(x = n_count)) +
+    geom_density(aes( alpha = 0.7))
+
+# build the data displayed on the plot.
+p.data <- ggplot_build(p)$data[[1]]
+
+# so we extract the max density row for each group
+p.text <- lapply(split(p.data, f = p.data$group), function(table_count){
+    table_count[which.max(table_count$scaled), ]
+})
+p.text <- do.call(rbind, p.text)  # we can also get p.text with dplyr.
+
+# now add the text layer to the plot
+p + annotate('text', x = p.text$x, y = p.text$y,
+             label = sprintf('n = %d', p.text$n), vjust = 0) +scale_fill_manual(values=c("#999999",  "#56B4E9","#E69F00"))+
+  theme_minimal()+
+  ggtitle("Density_plot_counts_post_kraken")
+  
+
+
+```
+
+```{r, fig.height= 10, fig.width= 30}
+
+
+jpeg(paste0("0_histo_counts_all.jpeg"),width=30,height=10,units="in",res=400)
+ggplot(table_count, aes(x=sample_ID , y=n_count)) +
+  geom_bar(stat="identity")+
+  theme_minimal()+
+  scale_fill_manual(values=c("#999999",  "#56B4E9","#E69F00"))+
+theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 8))  
+dev.off()
+
+
+```
+

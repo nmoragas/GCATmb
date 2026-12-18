@@ -1,0 +1,287 @@
+---
+title: "2_population_pyramid"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+!ATENCIÓ! a realitzar a r 4.1.1 de l'ERIS
+
+# INDEX
+
+  - sex - age
+  
+
+script DB - piramide població de Catalunya vs GCATmb dividit per sexe. 
+
+# Llibreries
+
+```{r include=FALSE}
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+
+library(writexl)
+library(dplyr)
+
+library(sf)
+```
+
+
+
+```{r}
+
+# colours
+colours <- c("lightcoral","lightblue4" )
+colours <- c("lightblue4","salmon4" )
+custom_palette <- c("#5d48b8", "goldenrod", "#1192e8", "#9f1853", "#fa4d56", "#570408", "#198038", "#002d9c", "#ee538b", "#b28600")
+"#a39dbf"
+```
+
+
+
+################################
+# LOAD DATA 
+################################
+
+
+```{r}
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/2_descriptive_analysis/3_mapa")
+
+# GCAT
+metadata_SCD_2024 <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/0_metadata_preprocessing/metadata_SCD_2024_ps.rds")
+
+
+# eliminació mostres menys counts - 321140523
+metadata_SCD_2024[metadata_SCD_2024$id_icobiobanc == "321140523",]
+metadata_SCD_2024 <- metadata_SCD_2024[metadata_SCD_2024$id_icobiobanc != "321140523",]
+
+
+metadata_SCD_2024
+
+
+```
+
+
+```{r}
+
+library(sf)
+
+shapefile_path <- "shapefiles_catalunya_comarcas.shp"
+comarques_sf <- st_read(shapefile_path)
+saveRDS(comarques_sf, "comarques_sf")
+
+
+
+
+
+```
+
+
+#######################
+#       MAP
+#######################
+
+
+
+## COMARCA
+
+
+
+```{r echo=FALSE}
+
+# preparació de les dades. Calcul percentatge per comarca
+
+
+
+comarques_sf <- comarques_sf %>%
+  rename(Nom.comarca = nom_comar)  # Replace with the actual column name # Works in the opposite the rename
+
+
+Catalonia_county <- comarques_sf %>%
+  dplyr::left_join(metadata_SCD_2024, by = c("Nom.comarca"))
+
+
+# Aggregate samples collected by county(comarca)
+county_samples_aggregated <- metadata_SCD_2024 %>% 
+  dplyr::group_by(Nom.comarca) %>% 
+  dplyr::summarise(n = n()) %>% 
+  dplyr::ungroup() %>% 
+  dplyr::mutate(prop = n/nrow(metadata_SCD_2024)*100)
+
+
+Catalonia_county <- Catalonia_county %>%
+  dplyr::left_join(county_samples_aggregated, by = c("Nom.comarca"))
+
+
+
+
+```
+
+
+```{r}
+# MAP
+# Define colors
+
+Geva_colors <- c("#c7c3db", "#6658a8", "#271969")
+midpoint_value <- mean(Catalonia_county$prop, na.rm = TRUE)
+
+
+# Create the plot with adjusted text label positions
+p1 <- ggplot(Catalonia_county, aes(fill = prop)) +
+  geom_sf() +  # Plot the map with fill color
+  geom_sf_text(data = subset(Catalonia_county, !is.na(prop)), 
+               aes(label = paste(round(prop, 2), " %", sep = "")), 
+               size = 2.5,  # Set text size
+               color = "black",  # Set text color to black
+               fontface = "plain",  # Set text font to plain
+               nudge_x = 0,  # Adjust horizontal position
+               nudge_y = 0) +  # Adjust vertical position (optional)
+  scale_fill_gradient2(
+    low = Geva_colors[1],       # Color for low values
+    mid = Geva_colors[2],       # Color for midpoint
+    high = Geva_colors[3],      # Color for high values
+    midpoint = midpoint_value,  # Midpoint value
+    guide = FALSE               # Remove legend
+  ) + 
+  theme_void()+  # Remove axis text and lines
+ # Use a minimal theme for a clean look
+  theme(
+    panel.background = element_rect(fill = "white"),  # Set background to white
+    plot.background = element_rect(fill = "white"),   # Set plot background to white
+    panel.grid.major = element_blank(),                # Remove major grid lines
+    panel.grid.minor = element_blank()                 # Remove minor grid lines
+  )
+
+#ggsave(plot = p1, filename = "prova.jpeg", width = 7 , height =5, dpi=400)  
+
+
+```
+
+
+
+```{r}
+
+
+ggsave(plot = p1, filename = "Catalonia_GCAT.jpeg", width = 7 , height =5, dpi=400)  
+
+
+
+```
+
+
+
+
+## PROVINCE
+
+
+```{r}
+
+# https://vangdata.carto.com/tables/shapefiles_provincias_espana/public
+
+
+# provincia
+
+shapefile_path <- "provincies/shapefiles_provincias_espana.shp"
+province_sf <- st_read(shapefile_path,options = "ENCODING=ASCII")
+saveRDS(province_sf, "province_sf")
+
+
+
+metadata<-metadata_SCD_2024
+
+
+library(dplyr)
+# Ensure column names match
+province_sf <- province_sf %>%
+  rename(Province = texto_alt)  # Replace with the actual column name # Works in the opposite the rename
+
+
+provinces <- province_sf %>%
+  dplyr::left_join(metadata, by = c("Province"))
+
+
+# Aggregate samples collected by county(comarca)
+county_samples_aggregated <- metadata %>% 
+  dplyr::group_by(Province) %>% 
+  dplyr::summarise(n = n()) %>% 
+  dplyr::ungroup() %>% 
+  dplyr::mutate(prop = n/nrow(metadata)*100)
+
+provinces <- provinces %>%
+  dplyr::left_join(county_samples_aggregated, by = c("Province"))
+
+library(ggplot2)
+
+Geva_colors <- c("#c7c3db", "#6658a8", "#271969") # Custom colors
+midpoint_value <- mean(provinces$prop, na.rm = TRUE)
+
+p2 <- ggplot(provinces, aes(fill = prop)) +
+  geom_sf() + 
+  geom_sf_text(data = subset(provinces, !is.na(prop)), 
+               aes(label = paste(round(prop, 2), " %", sep = "")), size = 3) +
+  scale_fill_gradient2(
+    low = Geva_colors[1],       # Color for low values
+    mid = Geva_colors[2],       # Color for midpoint
+    high = Geva_colors[3],      # Color for high values
+    midpoint = midpoint_value,  # Midpoint value
+    guide = FALSE               # Remove legend
+  ) + 
+  theme_void()
+
+p2
+
+
+
+# ZOOMEJAR
+
+library(ggplot2)
+library(sf)
+
+# Define the coordinates for zooming in
+lat_min <- 40.5
+lat_max <- 43
+lon_min <- -0.7
+lon_max <- 3.5
+
+Geva_colors <- c("#c7c3db", "#6658a8", "#271969") # Custom colors
+midpoint_value <- mean(provinces$prop, na.rm = TRUE)
+
+p2 <- ggplot(provinces, aes(fill = prop)) +
+  geom_sf() + 
+  geom_sf_text(
+    data = subset(provinces, !is.na(prop)), 
+    aes(label = paste0(Province, "\n", round(prop, 2), " %")),  # número + salt de línia + proporció
+    size = 3
+  ) +
+  scale_fill_gradient2(
+    low = Geva_colors[1],
+    mid = Geva_colors[2],
+    high = Geva_colors[3],
+    midpoint = midpoint_value,
+    guide = FALSE
+  ) + 
+  coord_sf(xlim = c(lon_min, lon_max), ylim = c(lat_min, lat_max), expand = FALSE) +
+  theme_void()
+
+ggsave(plot = p2, filename = "Catalonia_provinces_GCAT.jpeg", dpi=300)
+
+```
+
+
+
+
+
+
+
+
+
+
+

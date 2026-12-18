@@ -1,0 +1,729 @@
+---
+title: "alfa_diversity"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+
+
+
+# Llibreries
+
+```{r include=FALSE}
+library(phyloseq)
+library(ggplot2)
+library(ggpubr)
+library(cowplot)
+library(microbiome)
+
+```
+
+
+
+```{r}
+
+ setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis")
+
+# colours
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+```
+
+
+
+################################
+# LOAD DATA 
+################################
+
+
+```{r}
+
+########################################
+# Transformacions de les dades   
+########################################
+
+# Els objectes phyloseq rarefied, s'han calculat via comandos a R perquè aquí al IDE es bloquejava.
+# veure carpeta 0_rarefaction/
+
+#abund_rare <- rarefy_even_depth(phylo, rngseed=2024, sample.size = min(sample_sums(phylo)), replace=TRUE) ##Rarefacció
+
+data_dir <- "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_rarefaction/"
+
+ps_raref_phylum<-readRDS(paste0(data_dir, "ps_rarefied_GCAT_phylum.rds"))
+ps_raref_family<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_family.rds"))
+ps_raref_genus<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_genus.rds"))
+ps_raref_specie<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_specie.rds"))
+```
+
+#######################
+#     BY SEX
+#######################
+
+```{r echo=FALSE}
+# script DB
+
+
+comparisons <- list(c("Female", "Male"))
+variable <- "Sex"
+
+###################
+# Phylum
+###################
+
+# Calculate Shannon diversity and Chao1 index
+
+alpha_phylum <- plot_richness(ps_raref_phylum, x = variable, color = variable, measures = c("Shannon", "Chao1")) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox.test", size = 4, comparisons = comparisons) +
+  theme_classic()+
+  theme(legend.position = "none",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Phylum") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) + theme(legend.title=element_blank())
+
+
+
+
+
+
+
+
+
+###################
+# Family
+###################
+
+
+# Calculate Shannon diversity and Chao1 index
+
+alpha_family <- plot_richness(ps_raref_family, x = variable, color = variable, measures = c("Shannon", "Chao1")) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox.test", size = 4, comparisons = comparisons) +
+  theme_classic()+
+  theme(legend.position = "none",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Family") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) + theme(legend.title=element_blank())
+
+
+
+
+###################
+# Genus
+###################
+
+
+# Calculate Shannon diversity and Chao1 index
+
+alpha_genus <- plot_richness(ps_raref_genus, x = variable, color = variable, measures = c("Shannon", "Chao1")) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox.test", size = 4, comparisons = comparisons) +
+  theme_classic()+
+  theme(legend.position = "none",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Genus") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) + theme(legend.title=element_blank())
+
+
+
+
+
+
+###################
+# Specie
+###################
+
+
+# Calculate Shannon diversity and Chao1 index
+
+alpha_specie <- plot_richness(ps_raref_specie, x = variable, color = variable, measures = c("Shannon", "Chao1")) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox.test", size = 4, comparisons = comparisons) +
+  theme_classic()+
+  theme(legend.position = "none",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Specie") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) + theme(legend.title=element_blank())
+
+
+
+
+
+
+
+alfa_plot_sex<-plot_grid(alpha_phylum, alpha_family, alpha_genus, alpha_specie, labels = "auto", ncol=2)
+alfa_plot_sex
+
+save_plot(paste0("figures/alfa_diversityplots_", variable,".jpeg"), alfa_plot_sex, base_height = 8, base_width = 15, base_aspect_ratio = 0.8, bg="white", dpi = 400)
+
+
+
+```
+
+
+#######################
+#    Adenoma
+#######################
+
+
+```{r echo=FALSE}
+# script DB
+
+
+comparisons <- list(c("no", "yes"))
+variable <- "adenoma_polyp"
+
+###################
+# Phylum
+###################
+
+# Calculate Shannon diversity and Chao1 index
+
+alpha_phylum <- plot_richness(ps_raref_phylum, x = variable, color = variable, measures = c("Shannon", "Chao1")) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox.test", size = 4, comparisons = comparisons) +
+  theme_classic()+
+  theme(legend.position = "none",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Phylum") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) + theme(legend.title=element_blank())
+
+
+
+
+
+
+
+
+
+###################
+# Family
+###################
+
+
+# Calculate Shannon diversity and Chao1 index
+
+alpha_family <- plot_richness(ps_raref_family, x = variable, color = variable, measures = c("Shannon", "Chao1")) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox.test", size = 4, comparisons = comparisons) +
+  theme_classic()+
+  theme(legend.position = "none",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Family") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) + theme(legend.title=element_blank())
+
+
+
+
+###################
+# Genus
+###################
+
+
+# Calculate Shannon diversity and Chao1 index
+
+alpha_genus <- plot_richness(ps_raref_genus, x = variable, color = variable, measures = c("Shannon", "Chao1")) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox.test", size = 4, comparisons = comparisons) +
+  theme_classic()+
+  theme(legend.position = "none",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Genus") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) + theme(legend.title=element_blank())
+
+
+
+
+
+
+###################
+# Specie
+###################
+
+
+# Calculate Shannon diversity and Chao1 index
+
+alpha_specie <- plot_richness(ps_raref_specie, x = variable, color = variable, measures = c("Shannon", "Chao1")) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox.test", size = 4, comparisons = comparisons) +
+  theme_classic()+
+  theme(legend.position = "none",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Specie") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) + theme(legend.title=element_blank())
+
+
+
+
+
+
+
+alfa_plot_sex<-plot_grid(alpha_phylum, alpha_family, alpha_genus, alpha_specie, labels = "auto", ncol=2)
+alfa_plot_sex
+
+save_plot(paste0("figures/alfa_diversityplots_", variable,".jpeg"), alfa_plot_sex, base_height = 8, base_width = 15, base_aspect_ratio = 0.8, bg="white", dpi = 400)
+
+
+
+```
+
+
+
+#######################
+#    Cancer
+#######################
+
+
+
+
+```{r echo=FALSE}
+# script DB
+
+
+comparisons <- list(c("no", "yes"))
+variable <- "cancer"
+
+###################
+# Phylum
+###################
+
+# Calculate Shannon diversity and Chao1 index
+
+alpha_phylum <- plot_richness(ps_raref_phylum, x = variable, color = variable, measures = c("Shannon", "Chao1")) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox.test", size = 4, comparisons = comparisons) +
+  theme_classic()+
+  theme(legend.position = "none",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Phylum") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) + theme(legend.title=element_blank())
+
+
+
+
+
+
+
+
+
+###################
+# Family
+###################
+
+
+# Calculate Shannon diversity and Chao1 index
+
+alpha_family <- plot_richness(ps_raref_family, x = variable, color = variable, measures = c("Shannon", "Chao1")) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox.test", size = 4, comparisons = comparisons) +
+  theme_classic()+
+  theme(legend.position = "none",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Family") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) + theme(legend.title=element_blank())
+
+
+
+
+###################
+# Genus
+###################
+
+
+# Calculate Shannon diversity and Chao1 index
+
+alpha_genus <- plot_richness(ps_raref_genus, x = variable, color = variable, measures = c("Shannon", "Chao1")) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox.test", size = 4, comparisons = comparisons) +
+  theme_classic()+
+  theme(legend.position = "none",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Genus") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) + theme(legend.title=element_blank())
+
+
+
+
+
+
+###################
+# Specie
+###################
+
+
+# Calculate Shannon diversity and Chao1 index
+
+alpha_specie <- plot_richness(ps_raref_specie, x = variable, color = variable, measures = c("Shannon", "Chao1")) +
+  geom_boxplot() +
+  stat_compare_means(method = "wilcox.test", size = 4, comparisons = comparisons) +
+  theme_classic()+
+  theme(legend.position = "none",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Specie") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) + theme(legend.title=element_blank())
+
+
+
+
+
+
+
+alfa_plot_sex<-plot_grid(alpha_phylum, alpha_family, alpha_genus, alpha_specie, labels = "auto", ncol=2)
+alfa_plot_sex
+
+save_plot(paste0("figures/alfa_diversityplots_", variable,".jpeg"), alfa_plot_sex, base_height = 8, base_width = 15, base_aspect_ratio = 0.8, bg="white", dpi = 400)
+
+
+
+```
+
+
+
+#######################
+#     BY AGE group + sex
+#######################
+
+```{r echo=FALSE}
+variable <- "byage_sex"
+custom_palette <- c("Female"="#7A69C5","Male"= "#c4941d")
+
+
+# Mirar raref.R s'ha intentat coses però al final no ho he pogut plotar amb la funció plot richness perquè em passava el que es
+# comenta a https://github.com/joey711/phyloseq/issues/584 però que lo de position_dodge() a mi no m'ha funcionat.
+
+
+#### PHYLUM
+
+alfa_diversity_phylum<-estimate_richness(ps_raref_phylum, measures =c("Shannon", "Chao1") )
+
+# el dataframe creat me modifica el nom de les mostres (em posa la X al davant) 
+# pero he vist el head(colnames(otu_table(ps_raref_phylum)) i me concideixens els numeros. Per tant, puc fer un replacement.
+
+noms_mostres_correcte<-colnames(otu_table(ps_raref_phylum))
+rownames(alfa_diversity_phylum)<-noms_mostres_correcte
+
+#add metadata columns to alpha-diversity data frame 
+metadata <- sample_data(object = ps_raref_phylum) %>% 
+  data.frame(.) # convert to a data.frame
+
+# check if all the rownames between metadata and alpha-diversity match to join them blindly
+#prints nothing if they match; otherwise prints error
+stopifnot( all( rownames(metadata) == rownames(alfa_diversity_phylum) ) )
+# PASS CONTROL
+
+# add metadata to alfa_diversity_phylum
+metadata_phylum_large <- cbind(alfa_diversity_phylum, metadata)
+
+# He de reformatar les meves dades:https://www.datacamp.com/tutorial/facets-ggplot-r?utm_source=google&utm_medium=paid_search&utm_campaignid=21057859163&utm_adgroupid=157296744697&utm_device=c&utm_keyword=&utm_matchtype=&utm_network=g&utm_adpostion=&utm_creative=692112538477&utm_targetid=dsa-2218886984060&utm_loc_interest_ms=&utm_loc_physical_ms=9198565&utm_content=&utm_campaign=230119_1-sea~dsa~tofu_2-b2c_3-es-lang-en_4-prc_5-na_6-na_7-le_8-pdsh-go_9-nb-e_10-na_11-na&gad_source=1&gclid=Cj0KCQjwq_G1BhCSARIsACc7Nxr-Jtsc0o8QX-IXNYctagqBlsJJCBgYNxfKIYWQhzNWOUelSRNZXz4aAmfoEALw_wcB
+# A l'exemple les nostres dades a reformatejar a measure es diuen GDP_nom i GDP_PPP.
+
+metadata_phylum_large2 <- tidyr::gather(metadata_phylum_large, key="measure", value="value", c("Chao1", "Shannon"))
+
+
+# Define the comparisons to perform Wilcoxon-test:
+ps1.meta<-meta(ps_raref_phylum)
+
+# create a list of pairwise comaprisons
+agegroup <- levels(ps1.meta$AgeGroup) # get the variables
+
+agegroup.pairs <- combn(seq_along(agegroup), 2, simplify = FALSE, FUN = function(i)agegroup[i])
+
+
+
+age_phylum<-ggplot(metadata_phylum_large2, aes(x=AgeGroup, y=value, colour=Sex))+
+geom_boxplot() +
+  facet_wrap(~measure, scales="free_y")+
+stat_compare_means(method = "wilcox.test", size = 4, comparisons =  agegroup.pairs) +
+  theme_classic()+
+  theme(legend.position = "bottom",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        legend.title=element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Specie") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) 
+
+
+
+
+
+#### FAMILY
+alfa_diversity_family<-estimate_richness(ps_raref_family, measures =c("Shannon", "Chao1") )
+
+noms_mostres_correcte<-colnames(otu_table(ps_raref_family))
+
+rownames(alfa_diversity_family)<-noms_mostres_correcte
+
+metadata <- sample_data(object = ps_raref_family) %>% 
+  data.frame(.) # convert to a data.frame
+
+stopifnot( all( rownames(metadata) == rownames(alfa_diversity_family) ) )
+
+metadata_family_large <- cbind(alfa_diversity_family, metadata)
+
+metadata_family_large2 <- tidyr::gather(metadata_family_large, key="measure", value="value", c("Chao1", "Shannon"))
+
+
+age_family<-ggplot(metadata_family_large2, aes(x=AgeGroup, y=value, colour=Sex))+
+geom_boxplot() +
+  facet_wrap(~measure, scales="free_y")+
+stat_compare_means(method = "wilcox.test", size = 4, comparisons =  agegroup.pairs) +
+  theme_classic()+
+  theme(legend.position = "bottom",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        legend.title=element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Specie") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) 
+
+
+
+
+#### GENUS
+alfa_diversity_genus<-estimate_richness(ps_raref_genus, measures =c("Shannon", "Chao1") )
+
+noms_mostres_correcte<-colnames(otu_table(ps_raref_genus))
+
+rownames(alfa_diversity_genus)<-noms_mostres_correcte
+
+metadata <- sample_data(object = ps_raref_genus) %>% 
+  data.frame(.) # convert to a data.frame
+
+stopifnot( all( rownames(metadata) == rownames(alfa_diversity_genus) ) )
+
+metadata_genus_large <- cbind(alfa_diversity_genus, metadata)
+
+metadata_genus_large2 <- tidyr::gather(metadata_genus_large, key="measure", value="value", c("Chao1", "Shannon"))
+
+
+age_genus<-ggplot(metadata_genus_large2, aes(x=AgeGroup, y=value, colour=Sex))+
+geom_boxplot() +
+  facet_wrap(~measure, scales="free_y")+
+stat_compare_means(method = "wilcox.test", size = 4, comparisons =  agegroup.pairs) +
+  theme_classic()+
+  theme(legend.position = "bottom",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        legend.title=element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Specie") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) 
+
+
+
+
+#### SPECIES
+
+alfa_diversity_specie<-estimate_richness(ps_raref_specie, measures =c("Shannon", "Chao1") )
+
+
+noms_mostres_correcte<-colnames(otu_table(ps_raref_specie))
+
+rownames(alfa_diversity_specie)<-noms_mostres_correcte
+
+metadata <- sample_data(object = ps_raref_specie) %>% 
+  data.frame(.) # convert to a data.frame
+
+stopifnot( all( rownames(metadata) == rownames(alfa_diversity_specie) ) )
+
+metadata_specie_large <- cbind(alfa_diversity_specie, metadata)
+
+
+metadata_specie_large2 <- tidyr::gather(metadata_specie_large, key="measure", value="value", c("Chao1", "Shannon"))
+
+
+
+age_specie<-ggplot(metadata_specie_large2, aes(x=AgeGroup, y=value, colour=Sex))+
+geom_boxplot() +
+  facet_wrap(~measure, scales="free_y")+
+stat_compare_means(method = "wilcox.test", size = 4, comparisons =  agegroup.pairs) +
+  theme_classic()+
+  theme(legend.position = "bottom",
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+        legend.title=element_blank(),
+        panel.grid.major = element_blank(),
+        panel.grid.minor = element_blank(),
+        panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        ) +
+  ylab("Specie") + xlab(NULL) + 
+  scale_colour_manual(values = custom_palette) 
+
+
+
+
+
+alfa_plot_agegroup<-plot_grid(age_phylum,age_family,age_genus,age_specie, labels = "auto", ncol=2)
+alfa_plot_agegroup
+
+
+save_plot(paste0("figures/alfa_diversityplots_", variable,".jpeg"), alfa_plot_agegroup, base_height = 9, base_width = 15, base_aspect_ratio = 0.8, bg="white", dpi = 400)
+
+```
+
+
+
+
+
+
+
+
+
+

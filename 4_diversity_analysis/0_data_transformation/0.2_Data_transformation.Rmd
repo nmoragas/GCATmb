@@ -1,0 +1,206 @@
+---
+title: "alfa_beta_diversity"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+
+
+
+# Llibreries
+
+```{r include=FALSE}
+library(phyloseq)
+library(ggplot2)
+library(ggpubr)
+library(cowplot)
+library(microbiome)
+
+library(zCompositions)
+```
+
+
+# Declaració de funcions
+
+```{r warning=FALSE}
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/normalization.R")
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/importancies.R")
+
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_functions.R")
+
+
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_similarity.R")
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_pca.R")
+
+```
+
+
+```{r}
+
+ setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation")
+
+# colours
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+```
+
+
+
+################################
+# Transformacions de les dades 
+################################
+
+
+
+## alpha diversity data
+
+Els objectes phyloseq rarefied, s'han calculat via comandos a R perquè aquí al IDE es bloquejava.
+veure carpeta 0_rarefaction/
+
+
+RAREFRACTION
+abund_rare <- rarefy_even_depth(phylo, rngseed=2024, sample.size = min(sample_sums(phylo)), replace=TRUE) ##Rarefacció
+
+VEURE: "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/0_rarefaction/"
+
+
+
+ps_raref_phylum<-readRDS(paste0(data_dir, "ps_rarefied_GCAT_phylum.rds"))
+ps_raref_family<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_family.rds"))
+ps_raref_genus<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_genus.rds"))
+ps_raref_family<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_specie.rds"))
+
+
+
+
+
+## beta diversity data
+
+### LOAD DATA
+
+```{r}
+
+
+data_dir <- "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/4_tax_glom/"
+
+
+ps_gcat_specie<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC_net.rds")
+
+
+#as.data.frame(otu_table(ps_gcat_specie          ))
+```
+
+
+
+```{r eval=FALSE, include=FALSE}
+# Extracting otu_tables
+
+sp_gcat<-as.data.frame(t(otu_table(ps_gcat_specie))) # We desire the samples as rows, not columns.
+
+
+```
+
+
+
+```{r eval=FALSE, include=FALSE}
+## modif colnames sp (nomes sp)
+
+extract_last_part <- function(name) {
+  # Dividir el nom per `;` i obtenir l'últim element
+  parts <- strsplit(name, ";")[[1]]
+  tail(parts, n = 1)
+}
+
+# Aplicar la funció als noms de les columnes
+
+colnames(sp_gcat) <- sapply(colnames(sp_gcat), extract_last_part)
+
+  
+ 
+```
+
+
+
+
+
+
+## Transformacions de les dades   
+
+
+```{r eval=FALSE, include=FALSE}
+# Aquí construirem les diferents transformacions de les dades d'abundància per a tenir-les disponibles en les anàlisis de diversitat
+##Dades filtrades amb el filtre d'en Joan Mas.
+
+
+# species
+abund_filt_sp <- filter_matrix(sp_gcat,nsamples_filter = ceiling(nrow(sp_gcat)*0.05)) 
+ntaxa_sp <- data.frame(species=c(ncol(sp_gcat),ncol(abund_filt_sp)))
+rownames(ntaxa_sp) <- c("Nofilt","Filtered")
+ntaxa_sp 
+# Nofilt	4518			
+# Filtered	502		
+
+
+```
+         
+
+```{r eval=FALSE, include=FALSE}
+##Dades amb zeros substituits (pas necessari per anàlisis composicionals)
+
+# zeros_phylum<-cmultRepl(ph_gcat, output = "p-counts",method = "SQ")
+# 
+# zeros_family<-cmultRepl(fam_gcat, output = "p-counts",method = "SQ",z.warning = 0.95)
+# 
+# zeros_genus<-cmultRepl(gen_gcat, output = "p-counts",method = "SQ",z.warning = 0.95)
+# 
+# zeros_specie<-cmultRepl(sp_gcat, output = "p-counts",method = "SQ",z.warning = 0.95)
+
+
+
+##Dades amb zeros substituits (pas necessari per anàlisis composicionals) -> dades filtrades
+
+
+zeros_specie<-cmultRepl(abund_filt_sp, output = "p-counts",method = "SQ",z.warning = 0.95)
+
+
+
+
+# save
+saveRDS(zeros_specie, "zeros_abund_sp.rds")
+```
+
+No. adjusted imputations:  12515 
+Warning message:
+In cmultRepl(abund_filt, output = "p-counts", method = "SQ") :
+  Column(s) containing more than 80% zeros/unobserved values were found (check it out using zPatterns).
+                    (You can use the z.warning argument to modify the warning threshold).
+
+
+```{r eval=FALSE, include=FALSE}
+## Transformació clr
+
+set.seed(123)
+
+clr_species<-compositions::clr(zeros_specie)
+
+
+clr_species<-as.data.frame(clr_species)
+
+
+# save
+
+saveRDS(clr_species,"clr_species_BEC.rds")
+
+
+
+```
+
+
+

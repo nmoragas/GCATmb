@@ -1,0 +1,1984 @@
+---
+title: "Diversity analysis"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+# OBJECTIU
+
+Generació de un score de bona / mala salut:
+
+
+Com definer la variable
+Absència de malalties cròniques. 
+	[Cardiobascular disease] +2
+	[Digestive diseases] +2
+	[Diabetes] +2
+	[Autoimmune diseases] +2
+	[Respiratory diseases] +2
+	adenonomes +2
+	[cancer] +3
+ Absència factors de risk (HTA, BMI - obesitat, colesterol etc.). 
+	[HTA] +1
+	[Hypercholesterolemias] +1
+	[BMI - obesitat] 1 obesitat >30 / +0.5 sobrepes = 25 - 30
+	
+Estil de vida saludable (nivells adequats d'activitat física, dieta equilibrada, etc.).
+[activitat fisica] mets_semana - 
+inactive (<3.75 MET-h/week),  +1
+low volume (3.75–7.49 MET-h/week),  +0.5
+moderate volume (7.50~16.49 MET-h/week),  +0
+high volume (16.50~25.49 MET-h/week) +0
+very high volume (≥25.50 MET-h/week) +0
+
+
+[dieta_mediterrania] - +0.5 medium +1 low
+[Alcohol consumption] 0 = < 1-2 begudes per dia?    +0.5 =1-2   +1 => abusiu >2dia  
+[Smoking status]
+	current +1
+	former > 10 anys fumant & <5 stop fuma +0.5
+	former > 10 anys fumant~& >5 stop fuma +0.25
+	former < 10 anys & < 5 stop fuma + 0.25
+	former < 10 anys fumant & > 5 ansy +0.5
+
+
+
+
+```{r include=FALSE}
+
+
+library(phyloseq)
+library(zCompositions)
+
+library(compositions)
+library(vegan)
+library(ecodist)
+library(microbiome)
+library(ggplot2)
+library(ggrepel)
+
+library(openxlsx)
+
+library(microViz)
+
+library(ggpubr)
+
+
+#library(ALDEx2) no l'he pogut intalar
+```
+
+
+
+```{r warning=FALSE}
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/normalization.R")
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_similarity.R")
+
+```
+
+
+```{r}
+
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/5_healthy_mb")
+
+# colours
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+colour <- c( "lightgrey", "#a39dbf") 
+```
+
+
+
+################################
+# 0 Càrrega de les dades  
+################################
+
+```{r}
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC.rds")
+
+
+sample_table <- data.frame(sample_data(phylo))
+sample_table
+
+#covariates_sel <- readRDS("covariates_diversity_all.rds")
+covariates3 <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/covariates_diversity_all.rds")
+
+
+
+identical(rownames(sample_table), rownames(covariates3))
+
+sample_data(phylo) <- sample_data(covariates3)
+
+
+sample_table <- data.frame(sample_data(phylo))
+sample_table
+
+```
+
+
+
+
+
+
+################################
+# 1 heatlhy score
+################################
+
+
+```{r}
+
+heatlhy_score <- sample_table[,c(1:2,30)]
+
+colnames(sample_table)
+```
+
+
+## a - malalties cròniques. 
+	[Cardiobascular disease] +2
+	[Digestive diseases] +2
+	[Diabetes] +2
+	[Autoimmune diseases] +2
+	[Respiratory diseases] +2
+	adenonomes / [37] "Fibroadenoma"  /"Breast_cyst" /   "Breast_other"     +2
+	[cancer] +3
+
+```{r}
+# [Cardiobascular disease] +2
+heatlhy_score$cardio_d_score <- NA
+heatlhy_score$cardio_d_score[sample_table$Cardiobascular_disease_rv == "Yes"] <- 2
+
+
+# [Digestive diseases] +2
+## "Helicobacter"                "Chron"                       "Colitis"      
+heatlhy_score$cardio_d_score <- NA
+heatlhy_score$cardio_d_score[sample_table$Helicobacter_rv == "Yes" | sample_table$Chron == "Yes" | sample_table$Colitis == "Yes" ] <- 2
+
+
+# [Diabetes] +2
+heatlhy_score$Diabetes_score <- NA
+heatlhy_score$Diabetes_score[sample_table$Diabetes_rv == "Yes"] <- 2
+
+
+# [Autoimmune diseases] +2
+heatlhy_score$Autoimmune_d_score <- NA
+heatlhy_score$Autoimmune_d_score[sample_table$Autoimmune_diseases_rv == "Yes"] <- 2
+
+
+# [Respiratory diseases] +2
+heatlhy_score$Respiratory_d_score <- NA
+heatlhy_score$Respiratory_d_score[sample_table$Respiratory_diseases_rv == "Yes"] <- 2
+
+
+
+#	Benign Pathology adenonomes / [37] "Fibroadenoma"  /"Breast_cyst" /   "Breast_other"     +2
+heatlhy_score$Benign_pathology_score <- NA
+heatlhy_score$Benign_pathology_score[sample_table$adenoma_polyp_rv == "Yes" | sample_table$Fibroadenoma == "Yes" | sample_table$Breast_cyst  == "Yes" | sample_table$Breast_other == "Yes"] <- 2
+
+
+#	[cancer] +3
+heatlhy_score$cancer_score <- NA
+heatlhy_score$cancer_score[sample_table$cancer_rv == "Yes" ] <- 3
+```
+
+
+## b - Risk factors  (HTA, BMI - obesitat, colesterol etc.). 
+	[HTA] +1
+	[Hypercholesterolemias] +1
+	[BMI - obesitat] 1 obesitat >30 / +0.5 sobrepes = 25 - 30
+
+```{r}
+# [[HTA] +1
+heatlhy_score$HTA_score <- NA
+heatlhy_score$HTA_score[sample_table$HTA_rv == "Yes"] <- 1
+
+# [Hypercholesterolemias] +1
+heatlhy_score$hypercol_score <- NA
+heatlhy_score$hypercol_score[sample_table$Hypercholesterolemia_rv == "Yes"] <- 1
+
+
+
+# [BMI - obesitat] 1 obesitat >30 / +0.5 sobrepes = 25 - 30
+
+# 3 ] <- "Overweight"
+# 4 ] <- "Obesity"
+
+heatlhy_score$BMI_score <- NA
+heatlhy_score$BMI_score[sample_table$BMI == "3"] <- 0.5
+heatlhy_score$BMI_score[sample_table$BMI == "4"] <- 1
+```
+
+
+
+
+## c - Estil de vida saludable (nivells adequats d'activitat física, dieta equilibrada, etc.).
+
+[activitat fisica] mets_semana - 
+    inactive (<3.75 MET-h/week),  +1
+    low volume (3.75–7.49 MET-h/week),  +0.5
+    moderate volume (7.50~16.49 MET-h/week),  +0
+    high volume (16.50~25.49 MET-h/week) +0
+    very high volume (≥25.50 MET-h/week) +0
+
+[dieta_mediterrania] - +0.5 medium +1 low
+
+[Alcohol consumption] 0 = < 1-2 begudes per dia?    +0.5 =1-2   +1 => abusiu >2dia  
+
+[Smoking status]
+	current +1
+	former > 10 anys fumant & <5 stop fuma +0.5
+	former > 10 anys fumant~& >5 stop fuma +0.25
+	former < 10 anys & < 5 stop fuma + 0.25
+	former < 10 anys fumant & > 5 ansy +0.5
+
+```{r}
+# [[activitat fisica] mets_semana - 
+    # inactive (<3.75 MET-h/week),  +1
+    # low volume (3.75–7.49 MET-h/week),  +0.5
+    # moderate volume (7.50~16.49 MET-h/week),  +0
+    # high volume (16.50~25.49 MET-h/week) +0
+    # very high volume (≥25.50 MET-h/week) +0
+
+summary(sample_table$phyA_mets_week_rv) # no està clar que determina aquesta variable, ni si la seguent divisio esta bé
+    # inactive (<40 ),  +1
+    # llugera (>40 – 65),  +0.5
+    # moderate (>65 - 100 ),  +0
+    # high  (>100) +0
+    
+
+heatlhy_score$phy_act_score <- NA
+heatlhy_score$phy_act_score[sample_table$phyA_mets_week_rv <= 40] <- 1
+heatlhy_score$phy_act_score[sample_table$phyA_mets_week_rv > 40 & sample_table$phyA_mets_week_rv <= 65] <- 0.5
+
+
+table(heatlhy_score$phy_act_score)
+
+
+      
+```
+
+
+
+
+```{r}
+# Mediterranean_diet
+
+      # [predimed_cat_fec] - 
+     # predimed_score_fec
+     #  Mediterranean_diet_rv
+
+     # medium + 0.5
+     # low  +1 
+
+
+# CATEGORIES: 	
+#   Baixa adherència: ≤2 punts
+# 	Adherència intermèdia: 3-5punts
+# 	Alta adherència: ≥6 punts
+
+    
+
+heatlhy_score$diet_score <- NA
+heatlhy_score$diet_score[sample_table$predimed_score_fec <= 2] <- 1
+heatlhy_score$diet_score[sample_table$predimed_score_fec >= 3 & sample_table$predimed_score_fec <=5  ] <- 0.5
+
+
+table(heatlhy_score$diet_score)
+
+
+      
+```
+
+
+
+
+```{r}
+# [Alcohol consumption] 0 = 
+      # < 1-2 begudes per dia - 0
+      # =1-2 - +0.5 
+      #  => abusiu >2dia  - +1
+    
+#  "Non-drinker"] <- 0
+# "former"] <- 1
+# "Low consumer (0-5 g/day)"] <- 2
+#  "Moderate consumer (5-30 g/day)"] <- 3
+#  "High consumer (30-90 g/day)"] <- 4
+# "Very high consumer (>90 g/day)"] <- 5
+
+
+
+
+heatlhy_score$Alcohol_score <- NA
+heatlhy_score$Alcohol_score[sample_table$alcohol_dos == 3 ] <- 0.5
+heatlhy_score$Alcohol_score[sample_table$alcohol_dos >= 4 ] <- 1
+
+
+table(heatlhy_score$Alcohol_score)
+
+
+      
+```
+
+
+```{r}
+# [Smoking status]
+# 	current +1
+# 	former  +0.5
+
+heatlhy_score$Smoking_score <- NA
+heatlhy_score$Smoking_score[sample_table$smoking_habit_rv == "smoker" ] <- 1
+heatlhy_score$Smoking_score[sample_table$smoking_habit_rv == "ex-smoker" ] <- 0.5
+
+
+table(heatlhy_score$Smoking_score)
+
+```
+
+## merge
+
+```{r}
+heatlhy_score$heatlhy_score <-  rowSums(heatlhy_score[, c(4:16)], na.rm = TRUE)
+
+table(heatlhy_score$heatlhy_score)
+
+
+
+colnames(heatlhy_score)
+```
+
+```{r}
+
+# Puntuació de risc final:
+# 0-3 punts: Healthy.
+# 4-7 punts: Moderate
+# 8 o més punts: Unhealthy.
+
+heatlhy_score$heatlhy_var <- NA
+heatlhy_score$heatlhy_var[heatlhy_score$heatlhy_score < 3 ] <- "Healthy"
+heatlhy_score$heatlhy_var[heatlhy_score$heatlhy_score >= 3 & heatlhy_score$heatlhy_score <= 6 ] <- "Moderate" 
+heatlhy_score$heatlhy_var[heatlhy_score$heatlhy_score > 6 ] <- "Unhealthy"
+
+
+table(heatlhy_score$heatlhy_var )
+```
+```{r}
+
+saveRDS(heatlhy_score, "heatlhy_score.rds")
+
+```
+
+
+```{r}
+
+# modificar no  healthy_var
+
+#heatlhy_score$heatlhy_var[heatlhy_score$heatlhy_var == "Healthy"] <- ""
+
+
+heatlhy_score <- readRDS( "heatlhy_score.rds")
+
+
+ 
+```
+
+
+################################
+# 2 Descriptiva
+################################
+
+
+## 2.1 sex
+
+```{r}
+# pvalue
+table(heatlhy_score$Sex, heatlhy_score$heatlhy_var)
+  #           Healthy Moderate Unhealthy
+  # Female     493      176        13
+  # Male       382      223        12
+
+tab <- aggregate(Sex ~ heatlhy_var ,heatlhy_score,FUN=function(x)prop.table(table(x)))
+tab <- tab[,-1]
+rownames(tab) <- c("Healthy","Moderate", "Unhealthy")
+tab <-round(tab*100,digits=2) 
+
+tab_long <- reshape2::melt(tab)
+colnames(tab_long) <- c("Group", "Sex", "Percentage")
+tab_long
+
+
+p_value <- chisq.test(table(heatlhy_score$Sex, heatlhy_score$heatlhy_var))$p.value
+p_value #  0.0002683871
+fisher.test(table(heatlhy_score$Sex,heatlhy_score$heatlhy_var),hybrid=T,simulate.p.value=TRUE)
+
+
+jpeg(paste0("figures/1_barplot_healthy_var_sex.jpeg"),width=5,height=5,units="in",res=300)
+ggplot(tab_long, aes(x = Group, y = Percentage, fill = Sex)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_manual(values = colors) +  # Personalitza els colors
+  theme_classic() +
+  theme(
+    legend.position = "bottom",  # Posició de la llegenda
+    axis.text.x = element_text(size = 15),  # Mida de la lletra de l'eix X
+    axis.text.y = element_text(size = 15),  # Mida de la lletra de l'eix Y
+    axis.title = element_text(size = 15), 
+    plot.title = element_text(size = 20),# Mida de la lletra dels títols dels eixos
+    legend.title = element_blank()  # Elimina el títol de la llegenda
+  ) +
+   ggtitle("sex") +
+  ylab("Percentage (%)") +
+  xlab(NULL) +
+      annotate("text", x = 1.5, y = max(tab_long$Percentage) + 5, 
+               label = paste("p-value", round(p_value, 4)), size = 5)
+
+dev.off()
+
+
+
+
+```
+
+
+
+## 2.2 age
+
+```{r}
+# pvalue
+#Edat
+
+# DESCRIPTIVE:
+# Calcular el nombre de casos i controls
+counts <- table(heatlhy_score$heatlhy_var)
+
+# Calcular el percentatge de cada grup
+percentages <- prop.table(counts) * 100
+
+# Calcular la mitjana i desviació estàndard de l'edat per cada grup
+mean_sd <- tapply(heatlhy_score$Age, heatlhy_score$heatlhy_var, function(x) c(mean = mean(x, na.rm = TRUE), sd = sd(x, na.rm = TRUE)))
+
+# Mostrar els resultats
+list(
+  counts = counts,
+  percentages = percentages,
+  mean_sd = mean_sd
+)
+
+
+p_value_kw <- kruskal.test(Age ~ heatlhy_var, data = heatlhy_score)$p.value
+p_value_kw
+#  p-value = 8.096172e-08
+
+
+
+
+jpeg(paste0("figures/1_barplot_heatlhy_var_age.jpeg"),width=5,height=5,units="in",res=300)
+ggplot(heatlhy_score, aes(x= (Age),fill=heatlhy_var))+ 
+  geom_density(alpha=0.6)+
+  ggtitle("Age") + 
+   scale_fill_manual(values = colors) +  # Personalitza els colors
+  theme_classic() +
+  theme(
+    legend.position = "bottom",  # Posició de la llegenda
+    axis.text.x = element_text(size = 15),  # Mida de la lletra de l'eix X
+    axis.text.y = element_text(size = 15),  # Mida de la lletra de l'eix Y
+    axis.title = element_text(size = 15), 
+    plot.title = element_text(size = 20),# Mida de la lletra dels títols dels eixos
+    legend.title = element_blank()  # Elimina el títol de la llegenda
+  ) +
+  ylab("Density") +
+  xlab(NULL) +
+      annotate("text", x = 50, y = 0.06,  # Ajusta aquestes coordenades segons el teu gràfic
+             label = paste("p-value =", round(p_value_kw, 5)), 
+             size = 5)
+
+
+dev.off()
+
+```
+
+
+
+
+
+## 2.3 Antibiotics
+
+```{r}
+# pvalue
+
+table(heatlhy_score$antibiotic, heatlhy_score$heatlhy_var)
+  #       Healthy Moderate Unhealthy
+  # Yes      83       51         3
+  # No      583      290        17
+
+tab <- aggregate(antibiotic ~ heatlhy_var ,heatlhy_score,FUN=function(x)prop.table(table(x)))
+tab <- tab[,-1]
+rownames(tab) <-  c("Healthy","Moderate", "Unhealthy")
+tab <-round(tab*100,digits=2) 
+
+tab_long <- reshape2::melt(tab)
+colnames(tab_long) <- c("Group", "antibiotic", "Percentage")
+tab_long
+
+p_value <- chisq.test(table(heatlhy_score$antibiotic, heatlhy_score$heatlhy_var))$p.value
+p_value #  0.5321544
+
+
+
+jpeg(paste0("figures/1_barplot_heatlhy_score_abx.jpeg"),width=5,height=5,units="in",res=300)
+ggplot(tab_long, aes(x = Group, y = Percentage, fill = antibiotic)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_manual(values = colors) +  # Personalitza els colors
+  theme_classic() +
+  theme(
+    legend.position = "bottom",  # Posició de la llegenda
+    axis.text.x = element_text(size = 15),  # Mida de la lletra de l'eix X
+    axis.text.y = element_text(size = 15),  # Mida de la lletra de l'eix Y
+    axis.title = element_text(size = 15), 
+    plot.title = element_text(size = 20),# Mida de la lletra dels títols dels eixos
+    legend.title = element_blank()  # Elimina el títol de la llegenda
+  ) +
+   ggtitle("Antibiotics") +
+  ylab("Percentage (%)") +
+  xlab(NULL) +
+      annotate("text", x = 1.5, y = max(tab_long$Percentage) + 5, 
+               label = paste("p-value", round(p_value, 4)), size = 5)
+
+
+dev.off()
+
+
+
+```
+
+################################
+# 3 Diversity 
+################################
+
+## a - alpha diversity
+
+```{r}
+# rarefracted data:
+
+data_dir <- "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/"
+
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_phylum.rds"))
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_family.rds"))
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_genus.rds"))
+
+abund_rare<-readRDS(paste0(data_dir,"4_diversity_analysis/0_data_transformation/0_rarefaction/ps_rarefied_GCAT_specie.rds"))
+
+
+```
+
+
+```{r}
+## ALPHA DIVERSITY
+abund <- t(otu_table(abund_rare))
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+
+
+```
+
+
+```{r}
+
+
+ data <- data.frame(var = heatlhy_score$heatlhy_var, shannon = shannon_index, Chao = chao1_index, antibiotics = heatlhy_score$antibiotic, age = heatlhy_score$Age, sex = heatlhy_score$Sex )
+ 
+
+```
+
+
+### Estat de salut - selfreported
+
+```{r}
+covariates <- covariates3
+table(covariates$ESTADO_DE_SALUD)
+
+
+covariates$ESTADO_DE_SALUD[covariates$ESTADO_DE_SALUD == "0"] <- "NA"
+covariates$ESTADO_DE_SALUD[covariates$ESTADO_DE_SALUD == "1"] <- "Very good"
+covariates$ESTADO_DE_SALUD[covariates$ESTADO_DE_SALUD == "2"] <- "Good"
+covariates$ESTADO_DE_SALUD[covariates$ESTADO_DE_SALUD == "3"] <- "Regular"
+covariates$ESTADO_DE_SALUD[covariates$ESTADO_DE_SALUD == "4"] <- "Very bad"
+
+table(covariates$ESTADO_DE_SALUD)
+
+
+table(is.na(covariates$ESTADO_DE_SALUD))
+
+
+
+
+```
+
+
+
+```{r}
+
+  # Crear el dataframe temporal amb la variable actual
+data <- data.frame(var = covariates$ESTADO_DE_SALUD, shannon = shannon_index, Chao = chao1_index)
+
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon - binary
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value
+
+  # categorical (general)
+  kruskal_result_shan <- kruskal.test(shannon ~ var, data)
+  p_value_shannon <- kruskal_result_shan$p.value
+   # categorical (per variable)
+  pairwise.wilcox.test(data$shannon, data$var, p.adjust.method = "BH")
+  
+  
+  
+
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value
+  
+  # categorical (general)
+  kruskal_result_shan <- kruskal.test(Chao ~ var, data)
+  p_value_shannon <- kruskal_result_shan$p.value
+   # categorical (per variable)
+  pairwise.wilcox.test(data$Chao, data$var, p.adjust.method = "BH")
+
+  
+```
+
+
+```{r}
+
+### chao
+colors <- c(  "#a39dbf", "#D9AD29FF","lightgrey", "salmon3" ,"darkseagreen" )
+
+compare_means(chao ~ target,  data.frame(chao=chao,target=target))
+# my_comparisons <- list(  c("1", "2"), c("1", "3"),  c("1", "4"), c("1", "5"), c("2", "3"), c("2", "4"), c("2", "5"),c("3", "4"),c("3", "5"),c("4", "5"))
+
+
+# jpeg(paste0("figures/2_Boxplot_Chao1_diversity_index_cluster.jpeg"),width=5,height=5,units="in",res=400)
+ggboxplot(data.frame(chao=chao,target=target), x = "target", y = "chao",
+          color = "target", palette = colors,
+          title = "Chao1 diversity index")+
+ xlab("Cluster") +
+  ylab("Chao index") +
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 5500)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5)) 
+# dev.off()
+
+
+```
+
+
+
+
+### Estat de salut 0 - 1  - selfreported
+
+
+```{r}
+
+table(covariates$self_perceived_health_binary)
+
+
+covariates$self_perceived_health_binary[covariates$self_perceived_health_binary == "0"] <- "healthy"
+covariates$self_perceived_health_binary[covariates$self_perceived_health_binary == "1"] <- "not healthy"
+
+
+table(covariates$self_perceived_health_binary)
+
+
+table(is.na(covariates$self_perceived_health_binary))
+
+
+covariates[covariates$self_perceived_health_binary == "NULL",]
+# E00251821743821 = -1550822810
+
+
+metadata_SCD_2024[metadata_SCD_2024$entity_id ==  "E00251821743821",]
+# E00251821743821 = "not healthy"
+
+
+covariates$self_perceived_health_binary[covariates$entity_id == "E00251821743821"] <- "not healthy"
+
+table(covariates$self_perceived_health_binary)
+```
+
+
+```{r}
+target <- factor(covariates$self_perceived_health_binary)
+result_table_sp <- data.frame()
+
+
+
+# Obtenir la matriu d'abundàncies i calcular els índexs 
+
+## ALPHA DIVERSITY
+abund <- t(otu_table(abund_rare))
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+
+
+
+
+  # Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates$self_perceived_health_binary, shannon = shannon_index, Chao = chao1_index)
+
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon - binary
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value
+
+  # categorical (general)
+  kruskal_result_shan <- kruskal.test(shannon ~ var, data)
+  p_value_shannon <- kruskal_result_shan$p.value
+   # categorical (per variable)
+  pairwise.wilcox.test(data$shannon, data$var, p.adjust.method = "BH")
+  
+  
+  
+
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value
+  
+  # categorical (general)
+  kruskal_result_shan <- kruskal.test(Chao ~ var, data)
+  p_value_shannon <- kruskal_result_shan$p.value
+   # categorical (per variable)
+  pairwise.wilcox.test(data$Chao, data$var, p.adjust.method = "BH")
+
+  
+
+
+  
+  
+ 
+
+
+```
+```{r}
+# PLOT
+### shanon
+
+colors <- c(  "#a39dbf", "#D9AD29FF","lightgrey", "salmon3" ,"darkseagreen" )
+
+compare_means(shan ~ target,  data.frame(shan=shannon_index$shannon,target=target))
+my_comparisons <- list(  c("healthy", "not healthy"))
+
+#jpeg(paste0("figures/2_Boxplot_Shannon_diversity_index_cluster.jpeg"),width=5,height=5,units="in",res=400)
+ggboxplot(data.frame(shan=shannon_index$shannon,target=target), x = "target", y = "shan",
+          color = "target", palette = colors,
+          title = "Shannon diversity index")+
+   xlab("Cluster") +
+  ylab("Shannon index") +
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 7)   +
+  # scale_x_discrete(labels = c("asymptomatic/mild disease" = "asymptomatic/mild", "moderate_disease" = "moderate", "severe_disease" = "severe")) +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5)) 
+#dev.off()
+
+
+
+
+```
+
+
+```{r}
+
+### chao
+colors <- c(  "#a39dbf", "#D9AD29FF","lightgrey", "salmon3" ,"darkseagreen" )
+
+library(ggpubr)
+
+compare_means(chao ~ target,  data.frame(chao=chao1_index,target=target))
+my_comparisons <- list(  c("healthy", "not healthy"))
+
+
+# jpeg(paste0("figures/2_Boxplot_Chao1_diversity_index_cluster.jpeg"),width=5,height=5,units="in",res=400)
+ggboxplot(data.frame(chao=chao1_index,target=target), x = "target", y = "chao",
+          color = "target", palette = colors,
+          title = "Chao1 diversity index")+
+ xlab("Cluster") +
+  ylab("Chao index") +
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4500)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5)) 
+# dev.off()
+
+
+
+```
+
+
+
+
+### healthy_var
+
+
+```{r}
+# Obtenir la matriu d'abundàncies i calcular els índexs 
+  # Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = heatlhy_score$heatlhy_var, shannon = shannon_index, Chao = chao1_index, antibiotics = heatlhy_score$antibiotic, age = heatlhy_score$Age, sex = heatlhy_score$Sex )
+
+  
+  
+# ALPHA DIVERSITY  
+  kruskal_result_shan <- kruskal.test(shannon ~ var, data)
+  p_value_shannon <- kruskal_result_shan$p.value
+   # categorical (per variable)
+  pairwise.wilcox.test(data$shannon, data$var, p.adjust.method = "BH")
+  
+  
+  
+
+  # Wilcoxon test per Chao1
+    kruskal_result_shan <- kruskal.test(Chao ~ var, data)
+  p_value_shannon <- kruskal_result_shan$p.value
+   # categorical (per variable)
+  pairwise.wilcox.test(data$Chao, data$var, p.adjust.method = "BH")
+
+  
+  
+  
+
+  
+
+```
+
+```{r}
+
+target <- factor(heatlhy_score$heatlhy_var)
+
+
+### shannon
+colors <- c(  "#a39dbf","#D9AD29FF","salmon3"  ,"lightgrey" ,"darkseagreen" )
+
+compare_means(shan ~ target,  data.frame(shan=shannon_index$shannon, target= target))
+
+
+my_comparisons <- list(  c("Healthy", "Moderate"), c("Healthy", "Unhealthy"),  c("Moderate", "Unhealthy"))
+
+
+jpeg(paste0("figures/2_Boxplot_shannon_diversity_healthy_score.jpeg"),width=5,height=5,units="in",res=400)
+ggboxplot(data.frame(shan=shannon_index$shannon,target=target), x = "target", y = "shan",
+          color = "target", palette = colors,
+          title = "Healthy score Shannon index")+
+ xlab("") +
+  ylab("Shannon index") +
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 7)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5)) 
+dev.off()
+
+```
+
+```{r}
+
+target <- factor(heatlhy_score$heatlhy_var)
+
+
+### chao
+colors <- c(  "#a39dbf","#D9AD29FF","salmon3"  ,"lightgrey" ,"darkseagreen" )
+
+compare_means(chao ~ target,  data.frame(chao=chao1_index,target=target))
+
+
+my_comparisons <- list(  c("Healthy", "Moderate"), c("Healthy", "Unhealthy"),  c("Moderate", "Unhealthy"))
+
+
+jpeg(paste0("figures/2_Boxplot_Chao1_diversity_healthy_score.jpeg"),width=5,height=5,units="in",res=400)
+ggboxplot(data.frame(chao=chao1_index,target=target), x = "target", y = "chao",
+          color = "target", palette = colors,
+          title = "Healthy score Chao index")+
+ xlab("") +
+  ylab("Chao index") +
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4500)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5)) 
+dev.off()
+
+
+```
+
+
+
+
+### healthy_var + antibiotics 
+
+
+
+
+```{r}
+# SHANNON
+### considerant antibiotics
+  # covariables
+
+#target <- factor(heatlhy_score$heatlhy_var)
+
+
+    model_shannon <- lm(shannon ~ var + antibiotics + age + sex, data = data)
+    summary(model_shannon)
+    
+```
+
+
+```{r}
+library(ggpubr)
+library(rstatix)
+
+data$var <- factor(data$var, levels = c("Healthy", "Moderate", "Unhealthy"))
+
+# Add p-values onto the box plots
+stat.test <- data %>%
+  group_by(var) %>%
+  t_test(shannon ~ antibiotics) %>%
+  adjust_pvalue(method = "bonferroni") %>%
+  add_significance("p.adj")
+
+
+# modificar tipus numeració 
+format_numbers <- function(x) {
+  ifelse(x < 0.001, formatC(x, format = "e", digits = 2), formatC(x, format = "f", digits = 4))
+}
+
+# Utilitzem sapply per aplicar la funció a la columna p.adj
+stat.test$p.adj <- sapply(stat.test$p.adj, format_numbers)
+
+
+
+
+# Add p-values onto the box plots
+stat.test <- stat.test %>%
+  add_xy_position(x = "var", dodge = 0.8)
+
+
+
+bxp <- ggboxplot(
+  data, x = "var", y = "shannon", 
+  color = "antibiotics", palette = c("#a39dbf","#D9AD29FF","salmon3"  )
+  ) + stat_pvalue_manual(
+  stat.test,  label = "p", tip.length = 0
+  )
+
+
+# Additional statistical test
+stat.test2 <- data %>%
+  t_test(shannon ~ var, p.adjust.method = "bonferroni")
+stat.test2
+
+# modificar de manera manual:
+# stat.test2 <- data.frame(
+#   group1 = c("Healthy vs Moderate", "Healthy vs Unhealthy", "Moderate vs Unhealthy"),
+#   p.adj = c(0.01, 0.05, 0.001),  # Exemple de p-values ajustats
+#   y.position = c(1.5, 1.7, 1.9)   # Posicions Y per als p-values
+# )
+
+
+
+# Add p-values of `stat.test` and `stat.test2`
+# 1. Add stat.test
+stat.test <- stat.test %>%
+  add_xy_position(x = "var", dodge = 0.8)
+
+bxp.complex <- bxp + stat_pvalue_manual(
+  stat.test,  label = "p", tip.length = 0
+  )
+
+
+# 2. Add stat.test2
+# Add more space between brackets using `step.increase` 
+stat.test2 <- stat.test2 %>% add_xy_position(x = "var")
+
+
+num_pvalues <- nrow(stat.test2)  # Número de comparacions
+
+# Crear un vector de posicions Y segons el nombre de p-values
+y_positions <- seq(6.5, 6.5 + (num_pvalues - 1) * 0.05, by = 0.05)  # Ajusta segons el rang
+
+jpeg(paste0("figures/2_Boxplot_shannon_healthy_score_antibiotics.jpeg"),width=5,height=5,units="in",res=400)
+bxp.complex + 
+  stat_pvalue_manual(
+    stat.test2,               # Taula de comparacions amb els p-values
+    label = "p", 
+    tip.length = 0.02,        # Longitud de les fletxes
+    y.position = y_positions, # Utilitzar les posicions Y calculades
+    step.increase = 0.05      # Increment vertical entre p-values
+  ) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.1))) +
+  labs(title = "Healthy score Shannon index + antibiotics",
+       x = "Helathy score", 
+       y = "Shannon index") +
+   theme_classic()+
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "top",
+        axis.line = element_line(color = "black", size = 0.5)) 
+ 
+dev.off()
+```
+
+
+
+
+```{r}
+# CHAO
+### considerant antibiotics
+
+    model_Chao <- lm(Chao ~ var + antibiotics + age + sex, data = data)
+    summary(model_Chao)
+
+```
+
+
+
+```{r}
+
+library(ggpubr)
+library(rstatix)
+
+data$var <- factor(data$var, levels = c("Healthy", "Moderate", "Unhealthy"))
+
+# Add p-values onto the box plots
+stat.test <- data %>%
+  group_by(var) %>%
+  t_test(Chao ~ antibiotics) %>%
+  adjust_pvalue(method = "bonferroni") %>%
+  add_significance("p.adj")
+
+
+# modificar tipus numeració 
+format_numbers <- function(x) {
+  ifelse(x < 0.001, formatC(x, format = "e", digits = 2), formatC(x, format = "f", digits = 4))
+}
+
+# Utilitzem sapply per aplicar la funció a la columna p.adj
+stat.test$p.adj <- sapply(stat.test$p.adj, format_numbers)
+
+
+
+
+# Add p-values onto the box plots
+stat.test <- stat.test %>%
+  add_xy_position(x = "var", dodge = 0.8)
+
+
+
+bxp <- ggboxplot(
+  data, x = "var", y = "Chao", 
+  color = "antibiotics", palette =c("#a39dbf","#D9AD29FF","salmon3"  )
+  ) + stat_pvalue_manual(
+  stat.test,  label = "p", tip.length = 0
+  )
+
+
+# Additional statistical test
+stat.test2 <- data %>%
+  t_test(Chao ~ var, p.adjust.method = "bonferroni")
+stat.test2
+
+# modificar de manera manual:
+# stat.test2 <- data.frame(
+#   group1 = c("Healthy vs Moderate", "Healthy vs Unhealthy", "Moderate vs Unhealthy"),
+#   p.adj = c(0.01, 0.05, 0.001),  # Exemple de p-values ajustats
+#   y.position = c(1.5, 1.7, 1.9)   # Posicions Y per als p-values
+# )
+
+
+
+# Add p-values of `stat.test` and `stat.test2`
+# 1. Add stat.test
+stat.test <- stat.test %>%
+  add_xy_position(x = "var", dodge = 0.8)
+
+bxp.complex <- bxp + stat_pvalue_manual(
+  stat.test,  label = "p", tip.length = 0
+  )
+
+
+# 2. Add stat.test2
+# Add more space between brackets using `step.increase` 
+stat.test2 <- stat.test2 %>% add_xy_position(x = "var")
+
+
+num_pvalues <- nrow(stat.test2)  # Número de comparacions
+
+# Crear un vector de posicions Y segons el nombre de p-values
+y_positions <- seq(4000, 4000 + (num_pvalues - 1) * 0.05, by = 0.05)  # Ajusta segons el rang
+
+jpeg(paste0("figures/2_Boxplot_Chao_healthy_score_antibiotics.jpeg"),width=5,height=5,units="in",res=400)
+bxp.complex + 
+  stat_pvalue_manual(
+    stat.test2,               # Taula de comparacions amb els p-values
+    label = "p", 
+    tip.length = 0.02,        # Longitud de les fletxes
+    y.position = y_positions, # Utilitzar les posicions Y calculades
+    step.increase = 0.05      # Increment vertical entre p-values
+  ) +
+  scale_y_continuous(expand = expansion(mult = c(0.05, 0.1))) +
+  labs(title = "Heatlhy score Chao index + antibiotics",
+       x = "Helathy score", 
+       y = "Chao index") +
+   theme_classic()+
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "top",
+        axis.line = element_line(color = "black", size = 0.5)) 
+dev.off()
+```
+
+
+### healthy_var + antibiotics + sex + age
+
+
+
+
+```{r}
+# SHANNON
+### considerant antibiotics
+  # covariables
+
+#target <- factor(heatlhy_score$heatlhy_var)
+
+
+# generar model
+ #model_shannon <- lm(shannon ~ var + antibiotics + age + sex, data = data, na.action = na.exclude)
+    model_shannon <- lm(shannon ~  antibiotics + age + sex, data = data, na.action = na.exclude)
+ model_summary <-    summary(model_shannon)
+p_values_var <- model_summary$coefficients[grepl("var", rownames(model_summary$coefficients)), "Pr(>|t|)"]
+print(p_values_var)
+    
+    
+# extreure residus:
+data$adj_shan <- residuals(model_shannon)
+  
+
+# pvalues
+
+
+anova_result_shan <- aov(adj_shan ~ var, data = data)
+summary(anova_result_shan)
+
+anova_pval <- summary(anova_result_shan)[[1]]["var", "Pr(>F)"]  # Extreu el p-valor
+pval_text <- paste0("ANOVA p = ", signif(anova_pval, 3))
+# plot
+
+
+library(ggpubr)
+
+
+data$var <- factor(data$var, levels = c("Healthy", "Moderate", "Unhealthy"))
+
+jpeg(paste0("figures/2_Boxplot_shannon_healthy_score_adj_antibiotics_age_sex.jpeg"),width=6,height=5,units="in",res=400)
+ggboxplot(data, x = "var", y = "adj_shan",
+          color = "var", palette = colors,
+          title = "Shannon index adjusted for age, sex and antibiotics") +
+  xlab("") +
+  ylab("Shannon index ajustat") +
+  stat_compare_means(comparisons = my_comparisons) +
+  annotate("text", x =1, y = -3,
+           label = pval_text,
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  
+  theme(axis.text.x = element_text(size = 15),
+        axis.text.y = element_text(size = 15),
+        axis.title = element_text(size = 15),
+        plot.title = element_text(hjust = 0),
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5))
+dev.off()    
+```
+
+
+```{r}
+# CHAO
+### considerant antibiotics
+
+    model_Chao <-  lm(Chao ~  antibiotics + age + sex, data = data, na.action = na.exclude)
+ model_summary <-    summary(model_Chao)
+p_values_var <- model_summary$coefficients[grepl("var", rownames(model_summary$coefficients)), "Pr(>|t|)"]
+print(p_values_var) # p-value: 1.417e-05
+    
+  
+  # extreure residus:
+data$adj_chao <- residuals(model_Chao)
+  
+# pvalues
+
+
+anova_result_chao <- aov(adj_chao ~ var, data = data)
+summary(anova_result_chao) # 0.00152 **
+
+anova_pval <- summary(anova_result_chao)[[1]]["var", "Pr(>F)"]  # Extreu el p-valor
+pval_text <- paste0("ANOVA p = ", signif(anova_pval, 3))
+# plot
+
+
+library(ggpubr)
+
+
+data$var <- factor(data$var, levels = c("Healthy", "Moderate", "Unhealthy"))
+
+jpeg(paste0("figures/2_Boxplot_chao_healthy_score_adj_antibiotics_age_sex.jpeg"),width=6,height=5,units="in",res=400)
+ggboxplot(data, x = "var", y = "adj_chao",
+          color = "var", palette = colors,
+          title = "Chao index adjusted for age, sex and antibiotics") +
+  xlab("") +
+  ylab("Chao index ajustat") +
+  stat_compare_means(comparisons = my_comparisons) +
+  annotate("text", x =1, y = -1200,
+           label = pval_text,
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  
+  theme(axis.text.x = element_text(size = 15),
+        axis.text.y = element_text(size = 15),
+        axis.title = element_text(size = 15),
+        plot.title = element_text(hjust = 0),
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5))
+dev.off()    
+```
+
+
+
+
+
+
+
+
+### healthy_score
+
+
+
+```{r}
+
+target <- factor(heatlhy_score$heatlhy_var)
+
+
+### shannon
+#covariates_sel$predimed_score_fec <- factor(covariates_sel$predimed_score_fec, levels = c("non smoker", "ex-smoker", "smoker"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=heatlhy_score$heatlhy_score )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+#my_comparisons <- list( c("non smoker", "ex-smoker") , c("non smoker", "smoker"),  c("ex-smoker", "smoker")  )
+
+model <- lm(shannon ~ target, data = df_alfa_shan)
+coefs <- coef(model)
+summary_model <- summary(model)
+r_squared <- summary_model$r.squared
+lm_pvalue <- summary_model$coefficients["target", "Pr(>|t|)"]
+
+
+jpeg(paste0("figures/2_lm_shannon_healthy_score.jpeg"),width=5,height=4,units="in",res=300)
+ggplot(df_alfa_shan, aes(x = as.numeric(target), y = shannon)) +  
+  geom_point(alpha = 0.7) +  
+  geom_smooth(method = "lm", color = "#692a34", size = 1) +
+  scale_fill_manual(values = colors) +  
+  theme_classic() +
+  labs(title = "Healthy score Shannon index",
+       x = "Healthy score", 
+       y = "Shannon index") +
+  annotate("text", x = 1.8, y = 6, label = paste("R^2 =", round(r_squared, 5)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  annotate("text", x = 2.2, y = 5.8, label = paste("lm p-value:", round(lm_pvalue, 6)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  theme(axis.text.x = element_text(size = 13),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        legend.position = "none", 
+        axis.line = element_line(color = "black", size = 0.5))
+dev.off()
+
+
+
+```
+
+```{r }
+### chao
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=heatlhy_score$heatlhy_score  )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+
+
+model <- lm(chao ~ target, data = df_alfa_chao)
+coefs <- coef(model)
+summary_model <- summary(model)
+r_squared <- summary_model$r.squared
+lm_pvalue <- summary_model$coefficients["target", "Pr(>|t|)"]
+
+
+jpeg(paste0("figures/2_lm_chao_healthy_score.jpeg"),width=5,height=4,units="in",res=300)
+ggplot(df_alfa_chao, aes(x = as.numeric(target), y = chao)) +  
+  geom_point(alpha = 0.7) +  
+  geom_smooth(method = "lm", color = "#692a34", size = 1) +
+  scale_fill_manual(values = colors) +  
+  theme_classic() +
+  labs(title = "Healthy score Chao index",
+       x = "Healthy score", 
+       y = "Chao index") +
+  annotate("text", x = 2, y = 4000, label = paste("R^2 =", round(r_squared, 5)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  annotate("text", x = 2.2, y = 3850, label = paste("lm p-value:", round(lm_pvalue, 6)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  theme(axis.text.x = element_text(size = 13),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        legend.position = "none", 
+        axis.line = element_line(color = "black", size = 0.5))
+dev.off()
+
+```
+
+
+
+
+
+
+## b - BETA diversity
+
+
+
+```{r}
+# load data
+
+# clr_abund<- readRDS("0_data_transformation/clr_phylum.rds")
+# clr_abund<-readRDS("0_data_transformation/clr_family.rds")
+# clr_abund<-readRDS("0_data_transformation/clr_genus.rds")
+
+
+clr_abund<-readRDS(paste0(data_dir,"4_diversity_analysis/0_data_transformation/clr_species.rds"))
+
+
+## BETA DIVERSITY
+#calcul beta diversity - eucleadean distance
+clr_dist <- vegan::vegdist(clr_abund, method = "euclidean") 
+
+
+data_clr <- data.frame(var = heatlhy_score$heatlhy_var, antibiotics = heatlhy_score$antibiotic, age = heatlhy_score$Age, sex = heatlhy_score$Sex )
+rownames(data_clr) <- rownames(heatlhy_score)
+
+```
+
+
+
+
+
+### Estat de salut 0 - 1  - selfreported
+
+
+```{r}
+
+## BETA DIVERSITY
+#calcul beta diversity - eucleadean distance
+clr_dist <- vegan::vegdist(clr_abund, method = "euclidean") 
+
+
+# BETA DIVERSITY
+  
+  res_adonis<-adonis2(clr_dist ~ target,p.adjust.m = "fdr",permutations=9999) 
+  p.value_adonis <- res_adonis$`Pr(>F)`[1]
+  
+  
+  # library(pairwiseAdonis)
+  # posthoc_result <- pairwise.adonis(clr_dist, target, p.adjust.m = "bonferroni") # "fdr"
+  # print(posthoc_result)
+  # library(RVAideMemoire)
+  # permanova <- pairwise.perm.manova(clr_dist, target,nperm=9999, p.method = "fdr")
+  # p_value_permanova <- permanova$p.value
+  
+  
+  
+
+
+```
+
+```{r}
+#PCA
+
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      cluster = factor(covariates$self_perceived_health_binary)
+                      )
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c(  "#a39dbf", "#D9AD29FF","salmon3" ,"lightgrey", "darkseagreen" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = target
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Euclidean distance health status",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -35, y = 35,
+           label = paste("p-value:", round(p.value_adonis, 5)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+
+
+```
+```{r}
+#opcio 2 PCA
+
+K_abund  <- Linear(clr_abund,cos.norm = F)
+
+pca_sp <- kPCA(K_abund ,center=T, 
+               plot=1:2,title="clr-abundance PCA (Species)", 
+               y=target,colors= c( "lightgrey" ,"#a39dbf"  ),ellipse=0.68)
+
+
+
+pca_sp$plot
+
+
+```
+
+
+### healty_var
+
+```{r}
+
+# BETA DIVERSITY
+  target <- factor(heatlhy_score$heatlhy_var)
+  res_adonis<-adonis2(clr_dist ~ target,p.adjust.m = "fdr",permutations=9999) 
+  p.value_adonis <- res_adonis$`Pr(>F)`[1]
+  
+ 
+  
+  library(pairwiseAdonis)
+  posthoc_result <- pairwise.adonis(clr_dist, target, p.adjust.m = "bonferroni") # "fdr"
+  print(posthoc_result)
+  
+  library(RVAideMemoire)
+  permanova <- pairwise.perm.manova(clr_dist, target,nperm=9999, p.method = "fdr")
+  p_value_permanova <- permanova$p.value
+  
+  
+  
+
+
+```
+
+```{r}
+#PCA
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      cluster = target
+                      )
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c(  "#a39dbf", "#D9AD29FF", "salmon3" ,"lightgrey","darkseagreen" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+jpeg(paste0("figures/2_PCA_beta_healthy_score.jpeg"),width=7,height=5,units="in",res=400)
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = target
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Euclidean distance healthy status",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -35, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+dev.off()
+
+
+
+```
+
+
+### healthy_var + antibiotics 
+
+```{r}
+
+# Executar adonis2 amb més covariables
+res_adonis_abx <- adonis2(clr_dist ~ target + factor(heatlhy_score$Age) + factor(heatlhy_score$Sex) + factor(heatlhy_score$antibiotic), 
+                      data = data_clr,
+                      permutations = 9999, 
+                      p.adjust.m = "fdr",
+                      na.action=na.omit)
+
+# Permutation test for adonis under reduced model
+# Terms added sequentially (first to last)
+# Permutation: free
+# Number of permutations: 9999
+# 
+# adonis2(formula = clr_dist ~ target + factor(heatlhy_score$Age) + factor(heatlhy_score$Sex) + factor(heatlhy_score$antibiotic), data = data_clr, permutations = 9999, na.action = na.omit, p.adjust.m = "fdr")
+#                                    Df SumOfSqs      R2      F Pr(>F)    
+# target                              2    12546 0.00417 2.1542 0.0001 ***
+# factor(heatlhy_score$Age)          29    84522 0.02809 1.0008 0.4814    
+# factor(heatlhy_score$Sex)           1     6645 0.00221 2.2820 0.0002 ***
+# factor(heatlhy_score$antibiotic)    1    13257 0.00441 4.5524 0.0001 ***
+# Residual                          993  2891710 0.96112                  
+# Total                            1026  3008681 1.00000                  
+# ---
+# Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1
+
+
+```
+
+```{r}
+#PCA
+
+# dividir segons antibiotic
+
+heatlhy_score$healthy_abx <- paste0( heatlhy_score$heatlhy_var," - ", heatlhy_score$antibiotic )
+
+table(heatlhy_score$healthy_abx)
+```
+
+
+
+```{r}
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      target = factor(heatlhy_score$healthy_abx)
+                      )
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c(  "lightgrey","#a39dbf","#685d99" ,"lightgrey","#D9AD29FF", "#debc66" ,"lightgrey", "salmon3" ,"salmon4"  )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+jpeg(paste0("figures/2_PCA_beta_healthy_score_abx.jpeg"),width=7,height=5,units="in",res=400)
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = target
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors, name = "Healthy score - \nantibiotic") +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Euclidean distance health status - antibiotic",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -40, y = 50,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+dev.off()
+
+
+
+```
+
+
+
+### healthy_var abx + age +sex
+
+
+
+
+```{r}
+################ PROVA 2 
+
+
+# 1 ajustar dades originals a edat, sexe i antibiotics
+
+clr_model <- lm(as.matrix(clr_abund)  ~ data_clr$age + data_clr$sex + data_clr$antibiotics, na.action = na.exclude)
+model_summary <-    summary(clr_model)
+
+
+
+# 2 guardar residus
+residus_clr <- residuals(clr_model) # matrix
+
+
+# 3 calcular distancies amb els residus
+residus_clr_clean <- residus_clr[!apply(is.na(residus_clr) | is.infinite(residus_clr), 1, any), ] # s'eliminen els pacients que no tenen dades de antibiotics, es correcte? 
+
+clr_dist <- vegan::vegdist(residus_clr_clean, method = "euclidean") 
+
+
+
+
+
+# 4 calcular PCAs
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2]                      )
+pcoa_df$ID <- rownames(pcoa_df)
+
+# afegir target
+
+data_clr$ID <-  rownames(data_clr)
+table(pcoa_df$ID %in% data_clr$ID )
+
+pcoa_df <- merge(pcoa_df,data_clr, by = "ID" )
+
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# 5 calcular pvalue
+res_adonis_abx <- adonis2(clr_dist ~ pcoa_df$var, 
+                      data = data_clr,
+                      permutations = 9999, 
+                      p.adjust.m = "fdr",
+                      na.action=na.omit)
+
+p.value_adonis <- res_adonis_abx$`Pr(>F)`[1]
+
+
+#colors <- c(  "lightgrey","#a39dbf","#685d99" ,"lightgrey","#D9AD29FF", "#debc66" ,"lightgrey", "salmon3" ,"salmon4"  )
+
+# 6 Crear el gràfic amb ggplot2
+
+jpeg(paste0("figures/2_PCA_beta_healthy_score_abx_sex_age.jpeg"),width=7,height=5,units="in",res=400)
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors, name = "Healthy score - \nantibiotic") +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Euclidean distance healthy status ~ age + sex + antibiotics",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 50,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+dev.off()
+
+
+
+
+
+
+
+
+```
+
+
+### healthy_score
+
+
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = heatlhy_score$heatlhy_score
+                      )
+
+summary(heatlhy_score$heatlhy_score)
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+pcoa_df <- pcoa_df[order(pcoa_df$var, decreasing = F ), ]
+# pcoa_df <- pcoa_df[order(pcoa_df$var, decreasing = TRUE), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "grey", "#a39dbf", "#D9AD29FF", "#6658a3" , "#241c47","salmon3", "#E37E00FF" , "#504580" , "lightgrey", "salmon")
+
+# Pas 4: Crear el gràfic amb ggplot2
+jpeg(paste0("figures/2_PCA_beta_diversity_heatlhy_score.jpeg"),width=6,height=4,units="in",res=300)
+
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var)) +
+  geom_point(size = 4) + 
+   scale_color_gradient2(low = "#a39dbf", mid = "lightgrey", high = "salmon3", midpoint = 5, limits = c(0, 13), breaks = seq(0, 13, by = 5) )+# Gradient de color: blau a vermell
+  labs(  
+    title = "Heatlhy score",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Heatlhy score"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 15, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") +
+  annotate("text", x = -25, y = 42,
+           label = paste("p-value:", round(p.value_adonis, 5)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")
+
+
+
+
+dev.off()
+
+
+
+
+
+```
+
+
+
+
+
+
+
+
+################################
+# 4 Microviz
+################################
+
+
+```{r}
+
+# afegir helthy_score
+
+identical(rownames(sample_table), rownames(heatlhy_score))
+
+
+sample_table$healthy_var <- heatlhy_score$heatlhy_var
+
+sample_data(phylo) <- sample_data(sample_table)
+
+
+
+
+
+```
+
+
+```{r}
+
+# phylo -> amb la sample_data modificada
+
+
+
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+phylo %>%
+  comp_barplot(
+    tax_level = "Species", n_taxa = 14, other_name = "Other", 
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    ) +
+  facet_wrap(vars(healthy_var), scales = "free") + # scales = "free" is IMPORTANT!
+  coord_flip() +
+  labs(x = NULL, y = NULL) +
+  ggtitle("Most abundant species"
+  ) 
+
+```
+
+
+```{r}
+
+# ajuntar per grup
+
+
+
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee", "#DEC18CFF","darkseagreen", "lightcoral","#eeeeee")
+
+
+jpeg(paste0("figures/2_freq_MicroViz_Species_healthy_score.jpeg"),width=8,height=5,units="in",res=300)
+phylo %>%
+  phyloseq::merge_samples(group = "healthy_var") %>%
+  comp_barplot(
+    tax_level = "Species", 
+    n_taxa = 14,
+    other_name = "Other",  
+    bar_width = 0.8,  
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal, 
+    merge_other = FALSE, 
+    bar_outline_colour = "#bcbcbc"
+  ) +
+  coord_flip() + 
+  labs(x = NULL, y = NULL) +
+  theme(
+    axis.text.x = element_text(size = 15),   # Mida de les etiquetes de l'eix X
+    axis.text.y = element_text(size = 15),   # Mida de les etiquetes de l'eix Y
+    legend.text = element_text(size = 15),   # Mida del text de la llegenda
+    legend.title = element_text(size = 15)   # Mida del títol de la llegenda
+  )
+dev.off()
+
+
+```
+
+
+```{r}
+
+# ajuntar per grup
+
+
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","lightsalmon", "#DEC18CFF","darkseagreen", "lightcoral","#eeeeee")
+
+
+
+
+jpeg(paste0("figures/2_freq_MicroViz_Genus_healthy_score.jpeg"),width=8,height=5,units="in",res=300)
+phylo %>%
+  phyloseq::merge_samples(group = "healthy_var") %>%
+  comp_barplot(
+    tax_level = "Genus", 
+    n_taxa = 14,
+    other_name = "Other",  
+    bar_width = 0.8,  
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal, 
+    merge_other = FALSE, 
+    bar_outline_colour = "#bcbcbc"
+  ) +
+  coord_flip() + 
+  labs(x = NULL, y = NULL) +
+  theme(
+    axis.text.x = element_text(size = 15),   # Mida de les etiquetes de l'eix X
+    axis.text.y = element_text(size = 15),   # Mida de les etiquetes de l'eix Y
+    legend.text = element_text(size = 15),   # Mida del text de la llegenda
+    legend.title = element_text(size = 15)   # Mida del títol de la llegenda
+  )
+dev.off()
+```
+
+
+

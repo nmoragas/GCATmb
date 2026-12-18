@@ -1,0 +1,312 @@
+---
+title: "2_population_pyramid"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+
+
+# INDEX
+
+  - sex - age
+  
+
+script DB - piramide població de Catalunya vs GCATmb dividit per sexe. 
+
+# Llibreries
+
+```{r include=FALSE}
+library(ggplot2)
+library(writexl)
+library(apyramid)
+library(dplyr)
+library(tidyr)
+
+```
+
+
+
+```{r}
+
+# colours
+colours <- c("lightcoral","lightblue4" )
+colours <- c("lightblue4","salmon4" )
+custom_palette <- c("#5d48b8", "goldenrod", "#1192e8", "#9f1853", "#fa4d56", "#570408", "#198038", "#002d9c", "#ee538b", "#b28600")
+"#a39dbf"
+```
+
+
+
+################################
+# LOAD DATA 
+################################
+
+
+```{r}
+# GCAT
+metadata_SCD_2024 <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/0_metadata_preprocessing/metadata_SCD_2024_ps.rds")
+metadata_SCD_2024
+hist(metadata_SCD_2024$Age)
+
+
+# Catalonia
+#Pyramid population Catalonia, 1st semester 2024. https://www.idescat.cat/pub/?id=ep&n=9123&lang=en
+#ep-9123-21460-cat
+catalunya_2024<-read.delim("ep-9123-21460-cat.txt",  sep = "\t",header=T)
+
+catalunya_2024$Age<-gsub("years","",catalunya_2024$Age)
+catalunya_2024$Age<-gsub("year","",catalunya_2024$Age)
+```
+```{r}
+# eliminació mostres menys counts - 321140523
+metadata_SCD_2024[metadata_SCD_2024$id_icobiobanc == "321140523",]
+metadata_SCD_2024 <- metadata_SCD_2024[metadata_SCD_2024$id_icobiobanc != "321140523",]
+```
+
+
+
+#######################
+#       BY SEX
+#######################
+
+
+## IDESCAT - CATALONIA
+
+```{r echo=FALSE}
+# script DB - modif
+
+#### MODIFICACIONS BASE DE DADES IDESCAT - CATALONIA
+# https://rfortherestofus.com/2024/07/population-pyramid-part-1
+
+# Categoria 100 and over in age variable. Transform to 100 (to be all numerical)  
+#Catalonia 2024 IDESCAT
+
+catalunya_2024$Age <- as.character(catalunya_2024$Age)
+
+# Apply the replacement
+catalunya_2024$Age <- gsub("100 and over", "100", catalunya_2024$Age)
+catalunya_2024$Age <- as.numeric(as.character(catalunya_2024$Age)) 
+
+
+# Create repeated data for males
+males_data <- catalunya_2024 %>%
+  select(Age, Males) %>%
+  uncount(Males) %>%
+  mutate(Sex = "Male")
+
+# Create repeated data for females
+females_data <- catalunya_2024 %>%
+  select(Age, Females) %>%
+  uncount(Females) %>%
+  mutate(Sex = "Female")
+
+# Combine male and female data
+catalunya_2024_longformat <- bind_rows(females_data, males_data)
+
+
+library(tidyverse)
+# Define the levels for the 'Sex' variable
+sex_levels <- c("Male", "Female")
+
+expanded_data <- catalunya_2024_longformat %>%
+  distinct(Age) %>%
+  expand_grid(Sex = sex_levels) %>%
+  arrange(Age, Sex)
+
+
+# Count the number of each sex for each age
+counts <- catalunya_2024_longformat %>%
+  group_by(Age, Sex) %>%
+  summarise(Count = n(), .groups = 'drop')
+
+# Join the expanded data with the counts
+final_data <- expanded_data %>%
+  left_join(counts, by = c("Age", "Sex")) %>%
+  replace_na(list(Count = 0)) %>%
+  mutate(Result = Count)
+
+final_data<-final_data[,-3]
+
+
+str(final_data)
+# For avoid problems in graphics:
+
+ final_data$Age<-as.factor(final_data$Age)
+final_data$Sex<-as.factor(final_data$Sex)
+
+
+final_data |>
+  ggplot(aes(x=Result,y=Age, fill=Sex)) + geom_col()
+
+
+final_data <-
+  final_data  |>
+  mutate(Result = if_else(Sex == "Male", Result, -Result)) # left females, right males
+
+
+
+
+
+pdef<-final_data |>
+  ggplot(
+    aes(  x = Result, y = Age, fill = Sex )
+  ) +
+   geom_col() + 
+  scale_x_continuous(breaks = c(-50000, -25000, 0 , 25000, 50000),
+                     labels = c("50000", "25000", "0","25000","50000"))+
+  scale_y_discrete(breaks = seq(0, 100, by = 10)  # Adjust `by` to set interval of breaks
+  ) +
+  scale_fill_manual(
+    values = c("Male" = "lightgrey", "Female" = "#a39dbf")  # Replace with your desired hex colors
+  )+
+  labs(
+    x = "2024 Catalonia population",
+    y = "Age",
+    fill = "Sex")+
+  # annotate(
+  #   geom = "label",
+  #   x = -50000,
+  #   y = 90,
+  #   label = "Women",
+  #   fill = "#5d48b8",
+  #   color = "white",
+  #   label.size = 0,
+  #   label.padding = unit(0.3, "lines")+
+  # ) 
+
+    
+  # annotate(
+  #   geom = "label",
+  #   x = 50000,
+  #   y = 90,
+  #   label = "Men",
+  #   fill = "goldenrod",
+  #   color = "white",
+  #   label.size = 0,
+  #   label.padding = unit(0.3, "lines")  )+
+
+  
+  theme_classic() + 
+  theme(legend.position = "top",
+        legend.text = element_text(size = 15),  # Aumenta el tamaño de la letra de la leyenda
+        legend.title = element_text(size = 15),
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+    panel.grid.major = element_blank(),  # Remove major grid lines
+    panel.grid.minor = element_blank(),  # Remove minor grid lines
+    panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),  
+  ) 
+
+
+
+
+pdef
+
+```
+
+
+## GCAT
+
+```{r}
+
+### GCAT
+
+colnames(metadata_SCD_2024)
+
+metadata_GCAT<- metadata_SCD_2024[,c(3,4)]
+
+metadata_GCAT_count <- metadata_GCAT %>%
+  group_by(Age, Sex) %>%
+  summarise(Count = n(), .groups = 'drop')
+
+sum(metadata_GCAT_count$Count)
+#1300 it is ok
+
+gcat_data<-metadata_GCAT_count
+
+names(gcat_data) <- c("Age", "Sex","Result")
+
+gcat_data$Age<-as.factor(gcat_data$Age)
+gcat_data$Sex<-as.factor(gcat_data$Sex)
+
+
+gcat_data |>
+  ggplot(aes(x=Result,y=Age, fill=Sex)) + geom_col()
+
+gcat_data <-
+  gcat_data  |>
+  mutate(Result = if_else(Sex == "Male", Result, -Result)) 
+
+```
+
+
+```{r}
+
+py_gcat<-ggplot(data=gcat_data,
+         aes(
+           x = Result,
+           y = Age,
+           fill = Sex
+         )
+  ) +
+  geom_col() + 
+    scale_x_continuous(breaks = c(-40, -20, 0 , 20, 40),
+                     labels = c("40", "20", "0","20","40"))+
+  scale_y_discrete(breaks = seq(0, 100, by = 5))+  # Adjust `by` to set interval of breaks
+  scale_fill_manual(
+    values = c("Male" = "lightgrey", "Female" = "#a39dbf")  # Replace with your desired hex colors
+  )+
+  labs(x=NULL,
+    y = NULL,
+    fill = NULL) +
+  
+  theme_classic() + 
+  theme(legend.position = "top",
+        legend.text = element_text(size = 15),  # Aumenta el tamaño de la letra de la leyenda
+        legend.title = element_text(size = 15),
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+    panel.grid.major = element_blank(),  # Remove major grid lines
+    panel.grid.minor = element_blank(),  # Remove minor grid lines
+    panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_text(angle = 0, vjust = 1, hjust = 0.5, size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),  
+  ) 
+
+
+py_gcat
+```
+
+
+
+# save
+
+```{r}
+
+
+
+ggsave(plot = pdef, filename = "figures/Catalonia_2024_pyramid.jpeg", width = 7 , height =5, dpi=400)  
+ggsave(plot = py_gcat, filename = "figures/GCAT_pyramid.jpeg", width = 7 , height =5,dpi=400) 
+
+
+
+
+
+```
+
+

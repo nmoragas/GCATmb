@@ -1,0 +1,789 @@
+---
+title: "1_abundance_relationship_sp"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+R.4.3.3 ERIS 
+
+
+################################### script no complet. nomes iniciat. pendent modificar molts punts
+
+#########
+# Dades #
+#########
+
+
+study species related to variables with differential diversity
+
+variables:
+      - age_st_menopause
+      - smoking_status
+      - Age_at_menarche
+      - Mediterranean_diet
+      - BMI
+      - Sex
+      - Age
+      - Obesity
+      - Alcohol_consumption
+      - Normal_breast
+      - HTA
+      - Exposome_urbanization??
+      - adenoma_polyp
+      - respiratory disease
+      
+  
+# Llibreries  
+
+```{r include=FALSE}
+## Llibreries
+
+library(phyloseq)
+library(ggplot2)
+
+library(ALDEx2) 
+library(ANCOMBC)
+
+library(microbiome)
+
+library(mia)
+library(ggpubr )
+
+library(tidyr)
+library(dplyr)
+
+library(ggplot2)
+
+library(MicrobiomeStat)
+
+library(openxlsx)
+```
+
+```{r eval=FALSE, include=FALSE}
+# colours
+
+colours <- c("#887cbf" , "lightgrey", "#2B3851FF","#E37E00FF","#1b9e77", "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF", "#7570b3", "#DEC18CFF","darkseagreen", "lightcoral","#eeeeee")
+
+
+colours <- c("#D9AD29FF",  "lightgrey",  "#654599")
+colours <- c("lightgrey","#a39dbf" )
+```
+
+
+# Declaració de funcions
+
+```{r}
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/normalization.R")
+
+```
+
+
+################################
+# Càrrega de les dades  
+################################
+
+Modificar segons el que es vulgui mirar:
+
+```{r warning=FALSE}
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/5_sp_abundance_relationships")
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC.rds")
+
+abund <- as.data.frame(t(otu_table(phylo)))
+
+
+
+covariates <- data.frame(sample_data(phylo)) 
+
+tax <- as.data.frame(tax_table(phylo))
+
+table(identical(rownames(tax) , colnames(abund)))
+
+colnames(abund) <- tax$Species
+```
+
+
+
+########################################
+# Transformacions de les dades   
+########################################
+
+
+
+```{r}
+
+# filtre 5%
+ # Matrix filter
+filter_matrix = function(count_matrix, relabundance_filter = 0.001, nsamples_filter = 1){
+  # species in columns
+  relabundance_matrix = t(apply(count_matrix, 1, function(x) {return(x/sum(x))}))
+  keep = apply(relabundance_matrix, 2, function(x) {return(length(which(x > relabundance_filter)))})
+  keep = names(keep[keep >= nsamples_filter])
+  return(count_matrix[, keep])
+}
+
+
+abund_filt <- filter_matrix(abund,  nsamples_filter = ceiling(nrow(abund)*0.05)) ##Dades filtrades amb el filtre d'en Joan Mas.
+
+ntaxa <- data.frame(Species=c(ncol(abund),ncol(abund_filt)))
+rownames(ntaxa) <- c("Nofilt","Filtered")
+ntaxa ## Nombre d'espècies abans i després de filtrar
+
+
+# substitució de zeros - dades composicionals
+zeros_abund <- cmultRepl(abund_filt, output = "p-counts", method = "SQ") 
+
+```
+ 
+
+
+
+#############################
+# 1) age_st_menopause
+#############################
+
+sense covariables
+
+- ADCOMBC 
+- LINDA
+## lm
+
+```{r}
+
+
+# a revisar apunts
+
+```
+
+##     ADCOMBC      - no funciona per l'objecte phyloseq    
+
+
+'ancombc' has been fully evolved to 'ancombc2'. 
+
+```{r}
+# generació nou phyloseq amb les dades filtrades (zeros_abund). Per aplicar ADCOMBC es necessari un objecte phyloseq
+covariates$Smoking_status <- factor(covariates$Smoking_status)
+
+# Relevel the factor
+covariates$Smoking_status <- relevel(covariates$Smoking_status, "Never")
+
+
+levels(covariates$Smoking_status)
+
+phyloseq_item = phyloseq(otu_table(t(as.matrix(zeros_abund)), taxa_are_rows = TRUE),
+                         sample_data(covariates))
+
+
+
+class(phyloseq_item)
+```
+
+
+
+```{r eval=FALSE, include=FALSE}
+# Run ancombc function
+# opcio1
+
+
+out = ancombc(
+  phyloseq = phylo, 
+  formula = "Age_st_menopause", 
+  p_adj_method = "fdr", 
+  #prv_cut = 0, # no prev filtering necessary anymore 
+  lib_cut = 0, 
+  group = "Age_st_menopause", 
+  struc_zero = TRUE, 
+  neg_lb = TRUE, 
+  tol = 1e-5, 
+  max_iter = 100, 
+  conserve = TRUE, 
+  alpha = 0.05, 
+  global = TRUE
+)
+
+saveRDS(out, "ancombc_CONTROLvsCASE_sp.rds") # guardat perque tarda molt a generar-se el model
+
+
+```
+
+
+```{r}
+out <- readRDS("ancombc_CONTROLvsCASE_sp.rds")
+
+
+
+
+res <- out$res
+res$p_val
+res$q_val
+global_res <-out$res$diff_abn
+
+
+global_res[global_res$COHORTCASE == "TRUE",] # 15
+
+ancom_true <- global_res[global_res$COHORTCASE == "TRUE",] # 15
+
+
+# no se perque no funciona: p_value <-out$res$p_val -> no treu els resultats. SI les columnes per separat
+p_value <- data.frame( taxon = out$res$p_val$taxon,
+                          inter_p_val = out$res$p_val$`(Intercept)`,
+                          p_val = out$res$p_val$COHORTCASE[,1])
+
+p_value_aj <- data.frame( taxon = out$res$q_val$taxon,
+                          inter_q_val = out$res$q_val$`(Intercept)`,
+                          q_val = out$res$q_val$COHORTCASE[,1])
+
+
+lfc <- data.frame( taxon = out$res$lfc$taxon,
+                          inter_lfc = out$res$lfc$`(Intercept)`,
+                          lfc = out$res$lfc$COHORTCASE)
+
+
+se <- data.frame( taxon = out$res$se$taxon,
+                          inter_se = out$res$se$`(Intercept)`,
+                          se = out$res$se$COHORTCASE[,1])
+
+results_ancomb <- p_value[p_value$taxon %in% ancom_true$taxon,]
+results_ancomb <- merge(results_ancomb,p_value_aj, by = "taxon" , all.x = TRUE, all.y = FALSE)
+results_ancomb <- merge(results_ancomb,lfc, by = "taxon" , all.x = TRUE, all.y = FALSE)
+results_ancomb <- merge(results_ancomb,se, by = "taxon" , all.x = TRUE, all.y = FALSE)
+
+
+results_ancomb <- results_ancomb[order(results_ancomb$q_val), ]
+results_ancomb
+
+
+
+results_ancomb %>% arrange(p_val) 
+```
+
+
+
+
+##########################
+##     LinDA            #
+##########################
+
+
+```{r eval=FALSE, include=FALSE}
+
+library(MicrobiomeStat)
+
+linda_out <- linda(feature.dat = as.data.frame(ceiling(t(zeros_abund))),
+                   meta.dat = covariates,
+                   formula = "~ Age_st_menopause",
+                   alpha = 0.05,
+                   prev.filter = 0,
+                   mean.abund.filter = 0)
+
+saveRDS(linda_out, "linda_CONTROLvsCASE_sp.rds") # guardat perque tarda molt a generar-se el model
+
+
+covariates$Age_st_menopause
+```
+
+
+```{r}
+
+linda_out <- readRDS("linda_CONTROLvsCASE_sp.rds")
+
+linda_out$output$Age_st_menopause
+
+linda_out$output$Age_st_menopause%>% filter(reject) #
+
+results_linda <- linda_out$output$Smoking_statusCurrent%>%  filter(reject)
+results_linda <- results_linda[order(results_linda$padj), ]
+
+
+```
+## ALDEX
+
+```{r}
+# OPCIO 2 TUTORIAL
+
+x <- aldex.clr(ceiling(t(zeros_abund)), as.character(covariates$Age_st_menopause), mc.samples = 128, denom = "all")#, useMC = TRUE)   
+
+# Primero, verifica la normalidad
+shapiro.test(covariates$Age_st_menopause)  # Verifica la normalidad pvalue significatiu = no normalitat
+
+# Si los datos son normales, puedes seguir con la prueba t
+#x_tt <- aldex.ttest(x, paired.test = FALSE, verbose = FALSE)
+
+# Si no son normales, considera la prueba de Wilcoxon
+# Suponiendo que tienes dos grupos en un vector de grupo
+wilcox.test(x  ~ covariates$Age_st_menopause)
+
+
+################################## ORIGINAL 
+# The t-test:
+# calculates expected values of the Welch's t-test and Wilcoxon rank
+# test on the data returned by aldex.clr
+
+x_tt <- aldex.ttest(x, paired.test = FALSE, verbose = FALSE)
+
+
+
+# Effect sizes:
+x_effect <- aldex.effect(x, CI = TRUE, verbose = FALSE)
+
+# combine all outputs 
+aldex_out <- data.frame(x_tt, x_effect)
+
+######################################################
+
+
+
+
+
+# PLOTS
+
+par(mfrow=c(1,3))
+aldex.plot(aldex_out, type="MA", test="welch", xlab="Log-ratio abundance",
+    ylab="Difference", main='Bland-Altman plot')
+aldex.plot(aldex_out, type="MW", test="welch", xlab="Dispersion",
+    ylab="Difference", main='Effect plot')
+aldex.plot(aldex_out, type="volcano", test="welch", xlab="Difference",
+    ylab="-1(log10(q))", main='Volcano plot') 
+
+
+
+```
+
+
+```{r}
+#RESULTATS
+# The ‘t’ option evaluates the data as a two-factor experiment using both the Welch’s t and the Wilcoxon rank tests
+
+
+# we.eBH 	-> p-value per Welch t-test (welch = variàncies desiguals)
+# wi.eBH 	-> p-value per Wilcoxon rank sum test 
+
+
+## wi.eBH Wilcoxon
+aldex_out[aldex_out$wi.eBH <= 0.05,]
+
+
+# ## we.eBH Welch’s
+# aldex_out[aldex_out$we.eBH <= 0.05,]
+
+
+slectes_sp <- aldex_out[aldex_out$wi.eBH <= 0.05,]
+slectes_sp[,c(3:4)]
+slectes_sp <- rownames(slectes_sp)                 
+  
+
+                
+```
+
+
+```{r fig.height=4, fig.width=4}
+### BOXPLOT
+
+
+
+compare_means(sp ~ target,  data.frame(sp=zeros_abund$Anaerobutyricum_hallii,target=target))
+my_comparisons <- list( c("CASE", "CONTROL") )
+
+
+ggboxplot(data.frame(sp=zeros_abund$Anaerobutyricum_hallii,target=target), x = "target", y = "sp",
+          color = "target", palette = c("coral2", "steelblue2"),
+          title = "Anaerobutyricum_hallii")+
+  stat_compare_means(comparisons = my_comparisons, label.y = 250000)#+ # Add pairwise comparisons p-value
+  #stat_compare_means(label.y = 350000)   
+```
+
+
+###################################
+##     COMPARATIVA METODES        #
+###################################
+
+
+
+
+### VennDiagram
+
+
+```{r fig.height=4, fig.width=5}
+
+# nomes funnciona per 4
+venn_list <- list(
+   LinDA = rownames(results_linda),
+    ANCOMBC = results_ancomb$taxon
+    )
+
+
+
+library(ggvenn)
+
+
+png(paste0("figures/venn_Diagram","_",phylo_type,".png"),res=300,width=1500,height=1600)
+ggvenn(
+  venn_list, 
+  fill_color = c("salmon3", "salmon4"),
+  stroke_size = 0.5, 
+  set_name_size = 5,
+  text_size = 6
+  )
+  
+  
+
+dev.off()
+```
+```{r}
+
+
+intersect(rownames(results_linda), results_ancomb$taxon)
+
+diff_sp <- intersect(rownames(results_linda), results_ancomb$taxon)
+
+select_sp <- data.frame(diff_sp)
+
+
+#write.xlsx(select_sp, paste0("figures/a1_list_sp_diff_abund_results","_",phylo_type,".xlsx") )
+```
+
+### BarPlot log fold change mean linda - ANCOMBC
+
+```{r}
+# unio dades LINDA - ANCOMBC
+
+# Filtrar les espècies significatives comunes en cada conjunt de dades
+ancombc_sig <- results_ancomb %>% filter(taxon %in% diff_sp)
+linda_sig <- results_linda %>% filter(rownames(results_linda) %in% diff_sp)
+
+linda_sig$taxon <- rownames(linda_sig)
+
+# Combinar els resultats
+combined_res <- merge(ancombc_sig, linda_sig, by = "taxon")
+
+
+# Calcular la mitjana del logFC i SE
+combined_res <- combined_res %>%
+  mutate(
+    mean_logFC = (log2FoldChange + lfc) / 2,
+    mean_SE = (lfcSE + se) / 2
+  )
+
+
+
+
+combined_res$group[combined_res$mean_logFC > 0] <- "Enriched"
+combined_res$group[combined_res$mean_logFC < 0] <- "Depleted"
+
+
+write.xlsx(combined_res, paste0("figures/a1_list_sp_diff_abund_results","_",phylo_type,".xlsx") )
+
+
+
+
+png(paste0("figures/",phylo_type,"_","barplot_diff_abund_by_log2",".png"),res=300,width=2500,height=1500)
+
+ggplot(combined_res, aes(x = reorder(taxon, mean_logFC), y = mean_logFC, fill = group)) +
+  geom_bar(stat = "identity",  color = "black", alpha = 0.7) +
+  scale_fill_manual(values=c( "salmon4" , "lightblue4" ))+
+  geom_errorbar(aes(ymin = mean_logFC - mean_SE, ymax = mean_logFC + mean_SE), width = 0.2) +
+  coord_flip() +
+  xlab("Species") +
+  ylab("Log Fold Change (log2)") +
+  ggtitle("Differential Abundance COVID19 vs Non-COVID19") +  
+  theme_minimal()  +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 17, hjust = 1),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),  # Elimina el títol de la llegenda
+                legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+
+
+ dev.off()
+
+
+
+```
+
+```{r}
+# plot amb cnt neg
+knitr::include_graphics(paste0("figures/",phylo_type,"_","barplot_diff_abund_by_log2",".png"))
+
+```
+
+
+### BarPlot
+
+
+```{r}
+
+
+
+# Bar plot mean abundance -> idea
+zeros_abund_sel <- zeros_abund[colnames(zeros_abund) %in% diff_sp]
+
+
+zeros_abund_sel <- as.data.frame(t(zeros_abund_sel))
+zeros_abund_sel$sp <- rownames(zeros_abund_sel)
+zeros_abund_sel <- zeros_abund_sel[,c(197, 1:196)]
+
+
+zeros_abund_sel %>%
+  pivot_longer(
+    cols = -(1), # by using a `-`, we can exclude the first two columns
+    values_to = c("abundance"),
+    names_to = c("samples")
+  ) 
+
+
+
+
+summary1 <-
+  zeros_abund_sel %>%
+  pivot_longer(
+    cols = -(1),
+    values_to = c("abundance"),
+    names_to = c("samples")
+  ) 
+
+
+
+group <- covariates[,c(1,6)]
+group$id_kit <- rownames(group)
+
+summary1 <- merge(summary1,group, by.x="samples", by.y = "id_kit", all.x =T )
+
+
+
+```
+
+
+```{r eval=FALSE, include=FALSE}
+
+# OPCIO 1
+
+
+  ggplot(summary1,aes(x = abundance, y = sp, fill = COHORT)) +
+  geom_bar(position = 'dodge', stat = "summary", color="black") +
+  #geom_point(aes(x = abundance), shape = 21, position = position_dodge(width = 1), color = "grey")  +
+    geom_errorbar(stat = 'summary', position = 'dodge', width = 0.9) +
+    scale_fill_manual(values=c( "salmon4" , "lightblue4" ))+
+  
+  xlab("Absolute abundance (mean)") + ylab("Species")+
+  
+  theme_minimal() 
+  
+
+
+```
+
+
+
+
+
+#### TOP20 ordenat segons abundancia CONTROLS
+
+```{r }
+# top  segons abundanica 
+
+
+# Filtratge de les dades per obtenir només el grup 'CONTROL
+control_df <- summary1 %>%
+  filter(COHORT == "CONTROL")
+
+
+
+# Càlcul de la mitjana d'abundància per a cada espècie en el grup 'CONTROL
+library(dplyr)
+#mean_abundance <- control_df %>%   dplyr::group_by(sp) %>% summarize(mean_abundance = mean(abundance, na.rm = TRUE))
+
+
+mean_abundance <- aggregate(abundance ~ sp, data = control_df, FUN = function(x) mean(x, na.rm = TRUE))
+
+
+
+# Ordenar les espècies per abundància decreixent
+mean_abundance <- mean_abundance %>%
+ arrange(dplyr::desc(abundance))
+
+
+# top20
+mean_abundance <- mean_abundance[c(1:20),]
+
+
+# selecionar top 20
+summary_control <- summary1
+summary_control<- summary_control[summary_control$sp %in% mean_abundance$sp,]
+
+
+
+# ordre_target <- c("uninfected", "ambulatory-asymptomatic", "ambulatory-symptomatic", "hospitalized")
+# summary_control$covid_severity <- factor(summary_control$covid_severity, levels = ordre_target)
+levels(summary_control$COHORT)
+
+
+summary_control$sp<- factor(summary_control$sp, levels = rev(c(mean_abundance$sp)))
+levels(summary_control$sp)
+
+#png("figures/a1_barplot_case_control_abund.png", res=300, width =  2000 , height = 2000 , units = "px" )
+png(paste0(results_dir,phylo_type,"_","barplot_diff_abund_by_abun_CONTROL",".png"),res=300,width=2500,height=1500)
+ 
+ggplot(summary_control,aes(x = abundance, y = sp, fill = COHORT)) +
+  geom_bar(position = 'dodge', stat = "summary", color="black", alpha = 0.7) +
+  #geom_point(aes(x = abundance), shape = 21, position = position_dodge(width = 1), color = "grey")  +
+    geom_errorbar(stat = 'summary', position = 'dodge', width = 0.9) +
+    scale_fill_manual(values=c( "salmon4" , "lightblue4" ))+
+    xlab("Absolute abundance (mean)") + ylab("Species")+
+  
+  
+  theme_minimal()  +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 20),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),         # Elimina el títol de la llegenda
+        legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+ 
+ dev.off()
+ 
+ 
+ 
+ 
+ 
+```
+
+### Barplot scale and centered mean ----- prova
+
+```{r}
+
+
+
+# Bar plot mean abundance -> idea
+zeros_abund_sel <- zeros_abund[colnames(zeros_abund) %in% diff_sp]
+
+
+zeros_abund_sel <- as.data.frame(scale(zeros_abund_sel, center = T, scale =T))
+
+boxplot(zeros_abund_sel)
+
+
+
+zeros_abund_sel <- as.data.frame(t(zeros_abund_sel))
+zeros_abund_sel$sp <- rownames(zeros_abund_sel)
+zeros_abund_sel <- zeros_abund_sel[,c(197, 1:196)]
+
+
+zeros_abund_sel %>%
+  pivot_longer(
+    cols = -(1), # by using a `-`, we can exclude the first two columns
+    values_to = c("abundance"),
+    names_to = c("samples")
+  ) 
+
+
+
+
+summary1 <-
+  zeros_abund_sel %>%
+  pivot_longer(
+    cols = -(1),
+    values_to = c("abundance"),
+    names_to = c("samples")
+  ) 
+
+
+
+group <- covariates[,c(1,6)]
+group$id_kit <- rownames(group)
+
+summary1 <- merge(summary1,group, by.x="samples", by.y = "id_kit", all.x =T )
+
+
+
+```
+
+
+
+
+#### TOP20 ordenat segons abundancia CONTROLS
+
+```{r }
+# top  segons abundanica 
+
+
+# Filtratge de les dades per obtenir només el grup 'CONTROL
+control_df <- summary1 %>%
+  filter(COHORT == "CONTROL")
+
+
+
+# Càlcul de la mitjana d'abundància per a cada espècie en el grup 'CONTROL
+library(dplyr)
+#mean_abundance <- control_df %>%   dplyr::group_by(sp) %>% summarize(mean_abundance = mean(abundance, na.rm = TRUE))
+
+
+mean_abundance <- aggregate(abundance ~ sp, data = control_df, FUN = function(x) mean(x, na.rm = TRUE))
+
+
+
+# Ordenar les espècies per abundància decreixent
+mean_abundance <- mean_abundance %>%
+ arrange(dplyr::desc(abundance))
+
+
+# top20
+mean_abundance <- mean_abundance[c(1:20),]
+
+
+# selecionar top 20
+summary_control <- summary1
+summary_control<- summary_control[summary_control$sp %in% mean_abundance$sp,]
+
+
+
+# ordre_target <- c("uninfected", "ambulatory-asymptomatic", "ambulatory-symptomatic", "hospitalized")
+# summary_control$covid_severity <- factor(summary_control$covid_severity, levels = ordre_target)
+levels(summary_control$COHORT)
+
+
+summary_control$sp<- factor(summary_control$sp, levels = rev(c(mean_abundance$sp)))
+levels(summary_control$sp)
+
+#png("figures/a1_barplot_case_control_abund.png", res=300, width =  2000 , height = 2000 , units = "px" )
+#png(paste0(results_dir,phylo_type,"_","barplot_diff_abund_by_abun_CONTROL",".png"),res=300,width=2500,height=1500)
+ 
+ggplot(summary_control,aes(x = abundance, y = sp, fill = COHORT)) +
+  geom_bar(position = 'dodge', stat = "summary", color="black", alpha = 0.7) +
+  #geom_point(aes(x = abundance), shape = 21, position = position_dodge(width = 1), color = "grey")  +
+   # geom_errorbar(stat = 'summary', position = 'dodge', width = 0.9) +
+    scale_fill_manual(values=c( "salmon4" , "lightblue4" ))+
+    xlab("Scaled mean abundance") + ylab("Species")+
+  
+  
+  theme_minimal()  +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 20),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),         # Elimina el títol de la llegenda
+        legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+ 
+ #dev.off()
+ 
+ 
+ 
+ 
+ 
+
+```
+
+
+
+

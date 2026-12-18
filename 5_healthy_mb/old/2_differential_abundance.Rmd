@@ -1,0 +1,1639 @@
+---
+title: "Differential abundance"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+
+
+```{r include=FALSE}
+
+library(phyloseq)
+library(ggplot2)
+
+library(ANCOMBC)
+
+library(microbiome)
+library(openxlsx)
+
+library(mia)
+#library(ggpubr )
+
+#library(tidyr)
+library(dplyr)
+
+library(ggplot2)
+
+
+#library(MicrobiomeStat)
+
+
+```
+
+
+#########################
+# 0 DATA PREPARATION
+#########################
+
+
+## a Declaració de funcions
+
+```{r}
+#source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/normalization.R")
+
+```
+
+
+## b Càrrega de les dades  
+
+
+Modificar segons el que es vulgui mirar:
+
+
+```{r}
+
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/5_healthy_mb")
+
+# colours
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+colour <- c("#a39dbf","#D9AD29FF","salmon3"  )
+```
+
+
+```{r}
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC.rds")
+
+otu_table <- as.data.frame(otu_table(t(phylo)))
+
+# covariables
+covariates3 <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/covariates_diversity_all.rds")
+all_covariable <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/0_metadata_preprocessing/metadata_merge_bl_fw2018.rds")
+
+
+heatlhy_score <- readRDS("heatlhy_score.rds")  
+
+
+sample_table <- data.frame(sample_data(phylo))
+
+identical(rownames(sample_table), rownames(heatlhy_score))
+sample_data(phylo) <- sample_data(heatlhy_score)
+
+
+sample_table <- heatlhy_score
+sample_table
+
+
+table(sample_table$heatlhy_var)
+# Healthy  Moderate Unhealthy 
+#     875       399        25 
+
+
+
+zeros_abund <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/zeros_abund_sp.rds") 
+
+
+identical(rownames(zeros_abund), rownames(sample_table))
+
+```
+
+
+## c - Preparació dades
+
+
+```{r}
+# Preparació covariables:
+
+## Variables incloses en el healthy score: 
+#   [Cardiobascular disease] ok
+# 	[Digestive diseases] ok
+# 	[Diabetes] ok
+# 	[Autoimmune diseases] ok
+# 	[Respiratory diseases] ok
+# 	adenonomes/plyps   ok
+#   "Fibroadenoma"  /"Breast_cyst" /   "Breast_other"     ---------------- NO
+# 	[cancer] ok
+# 	
+# 	[HTA] ok
+# 	[Hypercholesterolemias] ok
+# 	[BMI - obesitat] 1 obesitat >30 / +0.5 sobrepes = 25 - 30 ---- ok
+# 	
+# 	[activitat fisica] ok
+# 	[dieta_mediterrania] ok
+# 	[Alcohol consumption] - ok
+# 	[Smoking status]
+
+
+
+colnames(covariates3)
+
+cov_sel <- covariates3[,c(1:2,30, 12:13, 15,20:21,  17, 24,10, 11, 3, 27,  28, 33,8 )]
+
+
+
+# FLATEN - "Fibroadenoma"  /"Breast_cyst" /   "Breast_other" 
+all_covariable_sel <- all_covariable[,c(2,116, 117, 38)]
+rownames(all_covariable_sel) <- all_covariable_sel$id_icobiobanc
+all_covariable_sel$id_icobiobanc <- NULL
+## ordenar files:
+all_covariable_sel <- all_covariable_sel[match(rownames(cov_sel), rownames(all_covariable_sel) ),]
+
+
+  
+
+
+# unio
+identical(rownames(all_covariable_sel), rownames(cov_sel))
+covaravle_sel <- cbind(cov_sel, all_covariable_sel )
+
+
+
+
+```
+
+
+
+```{r}
+# healthy_score - afegir healthy_score a les dades
+identical(rownames(heatlhy_score), rownames(covaravle_sel))
+
+covaravle_sel$healthy_score <- heatlhy_score$heatlhy_score
+covaravle_sel$healthy_var <- heatlhy_score$heatlhy_var
+```
+
+
+
+```{r}
+# Modificació variables
+
+covaravle_sel$Fibroadenoma_rv[is.na(covaravle_sel$Fibroadenoma_rv)] <- "No"
+covaravle_sel$Fibroadenoma_rv <- as.factor(covaravle_sel$Fibroadenoma_rv)
+
+covaravle_sel$Breast_cyst_rv[is.na(covaravle_sel$Breast_cyst_rv)] <- "No"
+covaravle_sel$Breast_cyst_rv <- as.factor(covaravle_sel$Breast_cyst_rv)
+
+covaravle_sel$Breast_other[is.na(covaravle_sel$Breast_other)] <- "No"
+covaravle_sel$Breast_other <- as.factor(covaravle_sel$Breast_other)
+
+
+str(covaravle_sel)
+
+
+
+# 
+# Establir No com a referència
+cols <- c("antibiotic", "Diabetes_rv", "Cardiobascular_disease_rv", "Digestive_disease_rv", "Autoimmune_diseases_rv", "Respiratory_diseases_rv", "adenoma_polyp_rv", "cancer_rv", "HTA_rv", "Hypercholesterolemia_rv")
+covaravle_sel[cols] <- lapply(covaravle_sel[cols], function(x) {
+  factor(x, levels = c("No", "Yes"))
+})
+
+# altres
+covaravle_sel$smoking_habit_rv <- factor(covaravle_sel$smoking_habit_rv, levels = c("non smoker", "ex-smoker", "smoker"))
+covaravle_sel$healthy_var <- factor(covaravle_sel$healthy_var, levels = c("Healthy", "Moderate", "Unhealthy"))
+
+             
+
+str(covaravle_sel)
+```
+
+## d - new phyloseq object
+
+
+```{r}
+
+# generació nou phylo seq. 
+# phyloseq_item = phyloseq(otu_table(t(otu_table), taxa_are_rows = TRUE),
+#                            sample_data(covaravle_sel))
+# saveRDS(phyloseq_item, "3_phyloseq_item.rds")
+# saveRDS(covaravle_sel, "3_covaravle_sel.rds")
+
+```
+
+
+```{r}
+
+# generació nou phylo seq. - amb filtres pasats
+
+tax_table <- as.data.frame(tax_table(phylo))
+
+table(colnames(zeros_abund) %in% tax_table$Species)
+identical(colnames(zeros_abund) , tax_table$Species)
+
+
+# tax
+tax_table_sel <- tax_table[tax_table$Species %in% colnames(zeros_abund),]
+tax_table_sel <-tax_table_sel[match(colnames(zeros_abund),tax_table_sel$Species ),]
+
+table(colnames(zeros_abund) %in% tax_table_sel$Species)
+identical(colnames(zeros_abund) , tax_table_sel$Species)
+colnames(zeros_abund) <- rownames(tax_table_sel)
+identical(colnames(zeros_abund) , rownames(tax_table_sel))
+
+colnames(zeros_abund)
+
+identical(rownames(zeros_abund) , rownames(covaravle_sel))
+
+
+
+
+
+# new phyloseq
+
+OTU = otu_table(t(zeros_abund), taxa_are_rows = TRUE)
+  TAX = tax_table(as.matrix(tax_table_sel) )
+  samples = sample_data(covaravle_sel)
+  
+  all(rownames(OTU) == rownames(TAX))
+  
+phyloseq_item_zeroabun <- phyloseq(OTU, TAX, samples)
+  
+  
+
+
+```
+
+
+```{r}
+saveRDS(phyloseq_item_zeroabun, "3_phyloseq_item_zeroabun.rds")
+saveRDS(covaravle_sel, "3_covaravle_sel.rds")
+```
+
+
+
+
+```{r}
+phyloseq_item_zeroabun <- readRDS("3_phyloseq_item_zeroabun.rds") 
+covaravle_sel <- readRDS("3_covaravle_sel.rds") 
+```
+
+
+
+
+################################
+# 1 Abun. helthy vs unhelth - SP
+################################
+
+
+##########################
+##    a ADCOMBC         
+##########################
+
+
+'ancombc' has been fully evolved to 'ancombc2'. 
+
+```{r}
+# generació nou phyloseq amb les dades filtrades (zeros_abund). Per aplicar ADCOMBC es necessari un objecte phyloseq
+
+
+
+levels(sample_table$heatlhy_var)
+  
+# sample_table$heatlhy_var <- factor(sample_table$heatlhy_var, levels = c("Healthy", "Moderate", "Unhealthy"))
+
+# phyloseq_item = phyloseq(otu_table(t(zeros_abund), taxa_are_rows = TRUE),
+#                           sample_data(sample_table))
+
+factor(sample_table$heatlhy_var)
+
+```
+
+
+```{r eval=FALSE, include=FALSE}
+# Run ancombc function
+# opcio1
+out = ancombc(
+  phyloseq = phylo, 
+  formula = "heatlhy_var", 
+  p_adj_method = "fdr", 
+  #prv_cut = 0, # no prev filtering necessary anymore 
+  lib_cut = 0, 
+  group = "heatlhy_var", 
+  struc_zero = TRUE, 
+  neg_lb = TRUE, 
+  tol = 1e-5, 
+  max_iter = 100, 
+  conserve = TRUE, 
+  alpha = 0.05, 
+  global = TRUE
+)
+
+
+
+saveRDS(out, "2.1_ancombc_heatlhy_var_sp.rds") # guardat perque tarda molt a generar-se el model
+
+```
+
+
+```{r}
+out <- readRDS("2.1_ancombc_heatlhy_var_sp.rds")
+
+
+
+
+res <- out$res
+
+global_res <-out$res$diff_abn
+global_res
+
+
+# vs ACTIVO
+global_res[global_res$heatlhy_varModerate == "TRUE",] # 460 -61
+global_res[global_res$heatlhy_varUnhealthy == "TRUE",] # 787 -50
+
+
+
+ancom_true_all <- global_res$taxon[global_res$heatlhy_varModerate == "TRUE" | global_res$heatlhy_varUnhealthy == "TRUE"]
+
+table(duplicated(ancom_true_all))
+
+ancom_true_moderate <- global_res$taxon[global_res$heatlhy_varModerate == "TRUE" ]
+ancom_true_unhealthy <- global_res$taxon[ global_res$heatlhy_varUnhealthy == "TRUE"]
+
+length(ancom_true_unhealthy) # [1] 1017
+
+table(ancom_true_moderate %in% ancom_true_unhealthy) # 16
+ancom_true_unhealthy[ancom_true_unhealthy %in% ancom_true_moderate]
+
+```
+
+
+
+
+```{r echo=FALSE}
+
+# unhealthy
+
+
+p_value <- out$res$p_val
+p_value <- p_value[p_value$taxon %in% c(ancom_true_unhealthy ),]
+
+p_value$`(Intercept)` <- NULL
+p_value$heatlhy_varModerate <- NULL
+colnames(p_value)
+
+colnames(p_value) <- c("taxon", "unhel_pval")
+
+
+
+
+p_value_aj <- out$res$q_val
+p_value_aj <- p_value_aj[p_value_aj$taxon %in% ancom_true_unhealthy,]
+colnames(p_value_aj)
+
+p_value_aj$`(Intercept)` <- NULL
+p_value_aj$heatlhy_varModerate <- NULL
+
+colnames(p_value_aj) <- c("taxon", "unhel_qval")
+
+
+lfc_aj <- out$res$lfc
+lfc_aj <- lfc_aj[lfc_aj$taxon %in% ancom_true_unhealthy ,]
+colnames(lfc_aj)
+
+lfc_aj$`(Intercept)` <- NULL
+lfc_aj$heatlhy_varModerate <- NULL
+
+colnames(lfc_aj) <- c("taxon", "unhel_lfc")
+
+
+se_aj <- out$res$se
+se_aj <- se_aj[lfc_aj$taxon %in% ancom_true_unhealthy,]
+colnames(se_aj)
+
+se_aj$`(Intercept)` <- NULL
+se_aj$heatlhy_varModerate <- NULL
+
+
+colnames(se_aj) <- c("taxon","unhel_se")
+
+
+
+
+ancom_true_unhealthy <- merge(p_value,p_value_aj, by = "taxon" )
+ancom_true_unhealthy <- merge(ancom_true_unhealthy,lfc_aj, by = "taxon" )
+ancom_true_unhealthy <- merge(ancom_true_unhealthy,se_aj, by = "taxon" )
+
+
+ancom_true_unhealthy <- ancom_true_unhealthy[order(ancom_true_unhealthy$unhel_qval ), ]
+ancom_true_unhealthy
+
+ancom_true_unhealthy$sp <- gsub(".*;", "",ancom_true_unhealthy$taxon )
+ancom_true_unhealthy
+
+ancom_true_unhealthy[order(-abs(ancom_true_unhealthy$unhel_lfc)), ]
+```
+
+
+
+
+
+## b BarPlot log fold change mean 
+
+```{r include=FALSE}
+
+
+
+ancom_true_unhealthy$group[ancom_true_unhealthy$unhel_lfc > 0] <- "Enriched"
+ancom_true_unhealthy$group[ancom_true_unhealthy$unhel_lfc < 0] <- "Depleted"
+
+
+ancom_true_unhealthy <- ancom_true_unhealthy[order(-abs(ancom_true_unhealthy$unhel_lfc)),]
+ancom_true_unhealthy
+
+rownames(ancom_true_unhealthy) <- NULL
+```
+
+```{r eval=FALSE, include=FALSE}
+write.xlsx(ancom_true_unhealthy, paste0("figures/2.1_diff_abund_table_results_heltVSunhelt_zeros_abund.xlsx") )
+```
+
+
+
+```{r echo=FALSE}
+ancom_true_unhealthy_top25 <- ancom_true_unhealthy[c(1:25),]
+ 
+
+png(paste0("figures/2.1_barplot_diff_abund_by_log2_heltVSunhelt_zeros_abundance.png"),res=300,width=2500,height=2000)
+
+  ggplot(ancom_true_unhealthy_top25, aes(x = reorder(sp, unhel_lfc), y = unhel_lfc, fill = group)) +
+  geom_bar(stat = "identity",  color = "black", alpha = 0.7) +
+  scale_fill_manual(values=c("salmon3" ,"#a39dbf"   ))+
+  geom_errorbar(aes(ymin = unhel_lfc - unhel_se, ymax = unhel_lfc + unhel_se), width = 0.2) +
+  coord_flip() +
+  xlab("Species") +
+  ylab("Log Fold Change (log2)") +
+  ggtitle("Differential Abundance Healthy vs Unhealthy") +  
+  theme_minimal()  +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 17, hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),  # Elimina el títol de la llegenda
+                legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+  dev.off() 
+  
+```
+
+
+
+
+################################
+# 2 Abun. helthy_score - SP
+################################
+
+
+##########################
+##    a - lm       
+##########################
+
+
+```{r}
+# Data preparation
+
+clr_abund<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/clr_species.rds")
+
+
+identical(rownames(clr_abund), rownames(sample_table))
+identical(rownames(zeros_abund), rownames(sample_table))
+
+
+dataset = cbind(status=  sample_table$heatlhy_score , sample_table[,c(1:3)], clr_abund)
+  attr(dataset, "size")<-NCOL(sample_table)
+
+dataset = cbind(status=  sample_table$heatlhy_score , sample_table[,c(1:3)], zeros_abund)
+  attr(dataset, "size")<-NCOL(sample_table)
+```
+
+
+```{r}
+data <- as.data.frame(dataset)
+
+# Crear un dataframe per guardar els resultats
+results <- data.frame(Species = character(), Estimate = numeric(), PValue = numeric(), stringsAsFactors = FALSE)
+
+# Definir els índexs de les columnes d'espècies
+species_columns <- 5:length(data)  # Assegura't que els índexs són correctes
+
+# Bucle per ajustar el model per a cada espècie
+for (i in species_columns) {
+  # Obtenir el nom de la columna d'espècie
+  species <- colnames(data)[i]
+  
+  # Crear la fórmula del model per a l'espècie actual, amb el nom de la columna entre backticks
+  formula <- as.formula(paste("status ~ `", species, "` + Age + Sex + antibiotic", sep = ""))
+  
+  # Ajustar el model de regressió lineal
+  model <- lm(formula, data = data)
+  
+  # Obtenir el resum del model
+  summary_model <- summary(model)
+  
+  # Guardar els resultats per a l'espècie actual
+  results <- rbind(results, data.frame(
+    Species = species,
+    Estimate = summary_model$coefficients[2, "Estimate"],  # Coeficient de l'espècie
+    PValue = summary_model$coefficients[2, "Pr(>|t|)"]     # P-valor de l'espècie
+  ))
+}
+
+# Ordenar els resultats per P-valor
+results <- results[order(results$PValue), ]
+
+# Mostrar els resultats més significatius
+results_seg <- results[results$PValue < 0.05,]
+results_seg # 200
+
+# saveRDS(results_seg, "2.2_results_lm_healthy_score.rds")
+# 
+# write.xlsx(results_seg, "2.2_results_lm_healthy_score.rds") 
+```
+
+
+
+
+
+## b - boxplots lm regresion
+
+plots individuals
+
+```{r}
+# comprovació
+results_seg <- readRDS("2.2_results_lm_healthy_score.rds")
+
+
+#data$status <- factor(data$status, levels = c("-1.5" ,"-0.5", "0.5","1.5" ))
+
+
+
+dat <- data.frame(x=data$status ,x2 = sample_table$heatlhy_var, y=data$`Pseudomonadota;Gammaproteobacteria;Enterobacterales;Enterobacteriaceae;Escherichia;Escherichia_coli` )
+
+labels_x <- c("Healthy", "Moderate", "Unhealthy")
+
+ggplot(dat, aes(x = x2 , y = y)) +
+  geom_boxplot(aes(group = x2), fill = NA, color = colour, alpha = 0.6) + 
+  #geom_point(position = position_jitter(width = 0.2), size = 2) +
+  geom_smooth(method = "lm", se = TRUE, color = "red", size = 1) +
+  annotate("text", 
+           x = 0.5, 
+           y = 10, 
+           label = paste("R =", format(results_seg$Estimate[10], scientific = FALSE, digits = 2), 
+                         ", p =", format(results_seg$PValue[10], scientific = TRUE, digits = 3)), 
+           color = "black", 
+           size = 5, 
+           hjust = 0) +
+  labs(
+    x = "Severity score",
+    y = "sp_abundance",
+    title = "Enterocloster_sp001517625"
+  ) +
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5)) 
+#+   geom_abline(intercept = 0, slope = 1, linetype = "dashed")
+
+  
+  
+```
+
+
+```{r}
+  
+ 
+identical(rownames(sample_table), rownames(data) )
+dat <- data.frame(x=data$status ,x2 = sample_table$heatlhy_var, y=data$Enterocloster_sp001517625 )
+
+#jpeg(paste0("figures/2_lm_shannon_healthy_score.jpeg"),width=5,height=4,units="in",res=300)
+ggplot(dat, aes(x = as.numeric(x), y = y)) +  
+  geom_point(alpha = 0.7) +  
+  geom_smooth(method = "lm", color = "#692a34", size = 1) +
+  scale_fill_manual(values = colors) +  
+  theme_classic() +
+  labs(title = "Enterocloster_sp001517625",
+       x = "Healthy score", 
+       y = "sp_abundance") +
+  annotate("text", x = 1.8, y = 11, label = paste("R^2 =", round(r_squared, 5)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  annotate("text", x = 2.2, y = 10, label = paste("lm p-value:", round(lm_pvalue, 6)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  theme(axis.text.x = element_text(size = 13),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        legend.position = "none", 
+        axis.line = element_line(color = "black", size = 0.5))
+#dev.off()
+
+
+
+
+```
+
+
+
+
+
+
+
+## c - BarPlot log fold change 
+
+Puntuació de risc final:# 
+    0-3 punts: Healthy. - < 3 ] <- "Healthy"
+    4-7 punts: Moderate - >= 3 - <= 6 
+    8 o més punts: Unhealthy. - > 6 
+    
+    
+
+```{r}
+#prova - logfold entre healthy i unhealthy
+
+# Exemple de llistat d'espècies
+species_list <-  results_seg$Species # Substitueix amb les teves espècies
+
+# Crear un dataframe per guardar els resultats
+results_log <- data.frame(Species = character(), LogFC = numeric(), SE = numeric(), stringsAsFactors = FALSE)
+
+# Filtrar les dades per les dues condicions d'interès
+#data_filtered <- data[data$status %in% c("-1", "1"), ]
+
+# Bucle per calcular logFC i SE per a cada espècie
+for (species in species_list) {
+  
+  # Subset per cada espècie
+  #data_species <- data_filtered[, c("status", species)]
+  data_species <- data[, c("status", species)]
+  
+  # Separar les dades per condició
+  healthy_values <- data_species[data_species$status < 3 , species]
+  moderate_values <- data_species[data_species$status >= 3 & data_species$status <= 6 , species]
+  unhealthy_values <- data_species[data_species$status > 6, species]
+  
+  # Calcular el logFC
+  mean_healthy <- mean(healthy_values, na.rm = TRUE)
+  mean_unhealthy <- mean(unhealthy_values, na.rm = TRUE)
+  logFC <- log2(mean_unhealthy + 10) - log2(mean_healthy + 10)
+  
+  # Calcular la SE
+  n_healthy <- length(healthy_values[!is.na(healthy_values)])
+  n_unhealthy <- length(unhealthy_values[!is.na(unhealthy_values)])
+  var_healthy <- var(healthy_values, na.rm = TRUE) / n_healthy
+  var_unhealthy <- var(unhealthy_values, na.rm = TRUE) / n_unhealthy
+  SE <- sqrt(var_healthy + var_unhealthy)
+  
+  # Guardar els resultats
+  results_log <- rbind(results_log, data.frame(Species = species, LogFC = logFC, SE = SE))
+}
+
+
+results_log
+```
+
+
+```{r}
+# unir resultats
+results_log
+results_seg
+
+table(results_seg$Species %in% results_log$Species)
+
+
+
+results_f <- merge(results_seg, results_log, by = "Species" )
+results_f
+
+saveRDS(results_f, "2.2_results_lm_healthy_score.rds")
+
+
+# Ordenar els resultats per P-valor
+results_f <- results_f[order(results_f$PValue), ]
+
+write.xlsx(results_f, "figures/2.2_results_lm_healthy_score.xlsx") 
+
+```
+
+
+
+```{r include=FALSE}
+
+results_f$group[results_f$LogFC > 0] <- "Enriched"
+results_f$group[results_f$LogFC < 0] <- "Depleted"
+
+
+combined_res <- results_f[order(results_f$PValue), ]
+# [order(-abs(results_f$LogFC)),]
+
+
+
+```
+
+
+```{r echo=FALSE}
+
+combined_res <- combined_res[order(-abs(combined_res$LogFC)), ]
+combined_res_top25 <- combined_res[c(1:25),]
+ 
+  
+png(paste0("figures/2.2_barplot_lm_results_log2FC_healt_vs_unhealt.png"),res=300,width=3000,height=2000)
+
+
+  ggplot(combined_res_top25, aes(x = reorder(Species, LogFC), y = LogFC, fill = group)) +
+  geom_bar(stat = "identity",  color = "black", alpha = 0.7) +
+  scale_fill_manual(values= c("#a39dbf" ,"salmon3"   ))+
+  #geom_errorbar(aes(ymin = LogFC - SE, ymax = LogFC + SE), width = 0.2) +
+  coord_flip() +
+  xlab("Species") +
+  ylab("Log Fold Change (log2) [Healthy - Unhealthy]") +
+  ggtitle("Top 25 pvalue lm healthy score ~ age + sex + abx") +  
+  theme_minimal()  +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 17, hjust = 1),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),  # Elimina el títol de la llegenda
+                legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+  
+  
+  dev.off()
+```
+## d - genus
+
+```{r}
+combined_res
+
+tax_table <- as.data.frame(tax_table(phylo))
+tax_table_g <- tax_table[,c(5:6)]
+
+
+table(combined_res$Species %in% tax_table_g$Species)
+
+combined_res$genus <- NULL
+combined_res <- merge(combined_res, tax_table_g, by = "Species", all.x = T)
+
+
+
+
+combined_res <- combined_res[order(combined_res$PValue), ]
+saveRDS(combined_res, "2.2_results_lm_healthy_score.rds")
+write.xlsx(combined_res, "figures/2.2_results_lm_healthy_score.xlsx") 
+
+
+combined_res <-  readRDS("2.2_results_lm_healthy_score.rds")
+```
+
+
+```{r}
+table(combined_res$Genus, combined_res$group)
+
+contingency_table <- table(combined_res$Genus, combined_res$group)
+# Convertir la taula de contingència a un data.frame
+contingency_df <- as.data.frame(contingency_table)
+
+# Ordenar el data.frame per les freqüències (valors de la taula)
+sorted_df <- contingency_df %>%
+  arrange(desc(Freq))
+
+# Mostrar la taula ordenada
+sorted_df
+
+
+
+colnames(sorted_df) <- c("Genus", "Group", "Freq")
+
+table(sorted_df$Freq == 0)
+
+# eliminar aquelles que no tenen una frequencia de 0
+
+sorted_df <- sorted_df[!sorted_df$Freq == 0,]
+write.xlsx(sorted_df, "figures/2.2_results_lm_healthy_score_table_genus.xlsx") 
+
+
+```
+
+
+
+
+
+```{r}
+
+
+combined_res[combined_res$Genus == "Bacteroides",]
+```
+
+
+
+
+################################
+# 3 ANCOMBC helthy_score
+################################
+
+
+##########################
+##    a ADCOMBC  FILT       
+##########################
+
+
+
+
+```{r eval=FALSE, include=FALSE}
+# Run ancombc function
+# opcio1
+
+#3 aplcat en loop a 3_ancombc_loop.R
+# beta que són els coeficients del model de regressió
+
+# ANCOM-BC utilitza un model de regressió per determinar l'impacte de les variables: Els valors beta representen els coeficients associats a cada variable independent en el model que s'està ajustant.
+
+# El lfc (log-fold change) es calcula com la diferència entre les mitjanes log-transformades de les abundàncies entre grups, normalment en comparacions entre grups de control i grups experimentals.
+
+#El beta (coeficient) és el resultat de la regressió que mostra com afecta cada variable independent a la composició del microbioma.
+
+
+# #3 aplcat en loop a 3_ancombc_loop.R
+
+phyloseq_item <- readRDS("3_phyloseq_item.rds")
+
+
+# for (i in colnames(df)) { 
+#   
+#   formula <- paste0(i," + Sex + antibiotic")
+#   
+#   print(paste0("Inici de", i))
+#   
+#   out_list[[i]]  <- ancombc(
+#     phyloseq = phyloseq_item, 
+#     formula = formula, 
+#     p_adj_method = "fdr", 
+#     #tax_level = T,
+#     #prv_cut = 0, # no filtering necessari
+#     lib_cut = 0, 
+#     #group = i,   
+#     struc_zero = F, 
+#     neg_lb = TRUE, 
+#     tol = 1e-5, 
+#     max_iter = 100, 
+#     conserve = TRUE, 
+#     alpha = 0.05, 
+#     global = F
+#   )
+
+
+
+# aplicat per diverses variables a analitzar 3_correlation_heatmap. Aqui nomes Healthy_score
+
+
+
+out_list <- readRDS("3_out_list_loop_0.rds")
+
+out_list$heatlhy_score
+
+
+as.data.frame(sample_data(phyloseq_item))
+```
+
+
+```{r}
+out <- out_list$heatlhy_score
+
+
+
+
+res <- out$res
+
+global_res <-out$res$diff_abn
+global_res
+
+qval_result <- out$res$q_val
+
+# 
+global_res[global_res$heatlhy_score == "TRUE",] # 117
+qval_result[qval_result$heatlhy_score < 0.05,] #117
+
+
+ancom_true_unhealthy <- rownames(global_res)[global_res$heatlhy_score == "TRUE"]
+ancom_qval_unhealthy_ <- rownames(qval_result)[qval_result$heatlhy_score < 0.05]
+table(ancom_true_unhealthy %in% ancom_qval_unhealthy_)
+
+length(ancom_true_unhealthy) # [1] 117
+
+as.data.frame(ancom_true_unhealthy)
+
+```
+
+
+
+
+```{r echo=FALSE}
+
+# unhealthy
+var<-  "heatlhy_score"
+
+
+
+global_res <-out$res$diff_abn
+global_res[global_res$heatlhy_score == "TRUE",] 
+
+
+
+## p_value
+p_value <- out$res$p_val
+p_value$taxon <- rownames(p_value)
+p_value <- p_value[, c(4, 1)]
+p_value <- as.data.frame(p_value)
+colnames(p_value) <- gsub("\\[.*?\\]", "", colnames(p_value))
+colnames(p_value) <- c("taxon", paste0(var,"_pval"))
+
+
+
+## p_value_aj
+p_value_aj <- out$res$q_val
+p_value_aj$taxon <- rownames(p_value_aj)
+p_value_aj <- p_value_aj[, c(4, 1)]
+p_value_aj <- as.data.frame(p_value_aj)
+colnames(p_value_aj) <- gsub("\\[.*?\\]", "", colnames(p_value_aj))
+colnames(p_value_aj) <- c("taxon", paste0(var,"_qval"))
+
+
+## beta_coef
+beta_coef <- out$res$beta
+beta_coef$taxon <- rownames(beta_coef)
+beta_coef <- beta_coef[, c(4, 1)]
+beta_coef <- as.data.frame(beta_coef)
+colnames(beta_coef) <- gsub("\\[.*?\\]", "", colnames(beta_coef))
+colnames(beta_coef) <- c("taxon",paste0(var,"_beta_coef"))
+
+## SE
+se_aj <- out$res$se
+se_aj$taxon <- rownames(se_aj)
+se_aj <- se_aj[, c(4, 1)]
+se_aj <- as.data.frame(se_aj)
+colnames(se_aj) <- gsub("\\[.*?\\]", "", colnames(se_aj))
+colnames(se_aj) <- c("taxon", paste0(var,"_se") )
+
+
+
+
+
+
+ancom_true <- merge(p_value,p_value_aj, by = "taxon" )
+ancom_true <- merge(ancom_true,beta_coef, by = "taxon" )
+ancom_true <- merge(ancom_true,se_aj, by = "taxon" )
+
+
+# ancom_true_unhealthy <- ancom_true_unhealthy[order(ancom_true_unhealthy$unhel_qval ), ]
+# ancom_true_unhealthy
+
+ancom_true$sp <- gsub(".*;", "",ancom_true$taxon )
+ancom_true
+
+#ancom_true_unhealthy[order(-abs(ancom_true_unhealthy$unhel_lfc)), ]
+
+table(rownames(global_res) %in% ancom_true$taxon)
+identical(rownames(global_res) , ancom_true$taxon)
+
+global_res <- global_res[match(ancom_true$taxon, rownames(global_res)),]
+ancom_true$heatlhy_score_ancom <- global_res$heatlhy_score
+
+
+ ancom_true
+
+
+
+ancom_true_unhealthy <- ancom_true[ancom_true$taxon %in% ancom_true_unhealthy, ]
+
+
+
+ancom_true_unhealthy[order(-abs(ancom_true_unhealthy$heatlhy_score_beta_coef)), ]
+```
+
+
+
+
+
+
+
+
+## b BarPlot log fold change mean 
+
+```{r include=FALSE}
+
+
+
+ancom_true_unhealthy$group[ancom_true_unhealthy$heatlhy_score_beta_coef > 0] <- "Enriched"
+ancom_true_unhealthy$group[ancom_true_unhealthy$heatlhy_score_beta_coef < 0] <- "Depleted"
+
+
+ancom_true_unhealthy <- ancom_true_unhealthy[order(-abs(ancom_true_unhealthy$heatlhy_score_beta_coef)),]
+ancom_true_unhealthy
+
+rownames(ancom_true_unhealthy) <- NULL
+```
+
+```{r eval=FALSE, include=FALSE}
+#write.xlsx(ancom_true_unhealthy, paste0("figures/2.1_diff_abund_table_results_heltVSunhelt_zeros_abund.xlsx") )
+```
+
+
+
+```{r echo=FALSE}
+ancom_true_unhealthy_top25 <- ancom_true_unhealthy[c(1:25),]
+ 
+
+png(paste0("figures/2.1_barplot_diff_abund_by_log2_heltVSunhelt_zeros_abundance.png"),res=300,width=2500,height=2000)
+
+  ggplot(ancom_true_unhealthy_top25, aes(x = reorder(sp, heatlhy_score_beta_coef), y = heatlhy_score_beta_coef, fill = group)) +
+  geom_bar(stat = "identity",  color = "black", alpha = 0.7) +
+  scale_fill_manual(values=c("salmon3" ,"#a39dbf"   ))+
+  geom_errorbar(aes(ymin = heatlhy_score_beta_coef - heatlhy_score_se, ymax = heatlhy_score_beta_coef + heatlhy_score_se), width = 0.2) +
+  coord_flip() +
+  xlab("Species") +
+  ylab("Log Fold Change (log2)") +
+  ggtitle("Differential Abundance Healthy vs Unhealthy") +  
+  theme_minimal()  +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 17, hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),  # Elimina el títol de la llegenda
+                legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+  dev.off() 
+  
+```
+
+
+################################
+# 4 ANCOMBC FILT helthy_var_sp
+################################
+
+
+## a ANCOMBC
+
+```{r}
+
+
+out_list <- readRDS("3_out_list_loop_0.rds")
+
+out_list$heatlhy_var
+
+
+```
+
+```{r}
+
+
+out <- out_list$heatlhy_var
+
+
+res <- out$res
+
+global_res <-out$res$diff_abn
+
+
+
+# 
+res_unh <- global_res[global_res$heatlhy_varUnhealthy == "TRUE",] # 48
+res_mod <-  global_res[global_res$heatlhy_varModerate == "TRUE",] # 42
+
+# quants son iguals:
+table(rownames(res_unh) %in% rownames(res_mod))
+# FALSE  TRUE 
+#    37    11 
+
+res_unh[rownames(res_unh) %in% rownames(res_mod),]
+
+
+ancom_true_unhealthy <- rownames(global_res)[global_res$heatlhy_varUnhealthy == "TRUE"]
+
+length(ancom_true_unhealthy) # [1] 48
+
+as.data.frame(ancom_true_unhealthy)
+
+```
+
+```{r echo=FALSE}
+
+# unhealthy
+var<-  "heatlhy_var"
+
+
+
+global_res <-out$res$diff_abn
+global_res[global_res$heatlhy_varUnhealthy == "TRUE",] 
+
+
+
+## p_value
+p_value <- out$res$p_val
+p_value$taxon <- rownames(p_value)
+p_value <- p_value[, c(5, 2)]
+p_value <- as.data.frame(p_value)
+colnames(p_value) <- gsub("\\[.*?\\]", "", colnames(p_value))
+colnames(p_value) <- c("taxon", paste0(var,"_pval"))
+
+
+
+## p_value_aj
+p_value_aj <- out$res$q_val
+p_value_aj$taxon <- rownames(p_value_aj)
+p_value_aj <- p_value_aj[, c(5, 2)]
+p_value_aj <- as.data.frame(p_value_aj)
+colnames(p_value_aj) <- gsub("\\[.*?\\]", "", colnames(p_value_aj))
+colnames(p_value_aj) <- c("taxon", paste0(var,"_qval"))
+
+
+## beta_coef
+beta_coef <- out$res$beta
+beta_coef$taxon <- rownames(beta_coef)
+beta_coef <- beta_coef[, c(5, 2)]
+beta_coef <- as.data.frame(beta_coef)
+colnames(beta_coef) <- gsub("\\[.*?\\]", "", colnames(beta_coef))
+colnames(beta_coef) <- c("taxon",paste0(var,"_beta_coef"))
+
+## SE
+se_aj <- out$res$se
+se_aj$taxon <- rownames(se_aj)
+se_aj <- se_aj[, c(5, 2)]
+se_aj <- as.data.frame(se_aj)
+colnames(se_aj) <- gsub("\\[.*?\\]", "", colnames(se_aj))
+colnames(se_aj) <- c("taxon", paste0(var,"_se") )
+
+
+
+
+
+
+ancom_true <- merge(p_value,p_value_aj, by = "taxon" )
+ancom_true <- merge(ancom_true,beta_coef, by = "taxon" )
+ancom_true <- merge(ancom_true,se_aj, by = "taxon" )
+
+
+# ancom_true_unhealthy <- ancom_true_unhealthy[order(ancom_true_unhealthy$unhel_qval ), ]
+# ancom_true_unhealthy
+
+ancom_true$sp <- gsub(".*;", "",ancom_true$taxon )
+ancom_true
+
+#ancom_true_unhealthy[order(-abs(ancom_true_unhealthy$unhel_lfc)), ]
+
+table(rownames(global_res) %in% ancom_true$taxon)
+identical(rownames(global_res) , ancom_true$taxon)
+
+global_res <- global_res[match(ancom_true$taxon, rownames(global_res)),]
+ancom_true$heatlhy_score_ancom <- global_res$heatlhy_varUnhealthy
+
+
+ ancom_true
+
+
+
+ancom_true_unhealthy <- ancom_true[ancom_true$taxon %in% ancom_true_unhealthy, ]
+
+
+
+ancom_true_unhealthy[order(-abs(ancom_true_unhealthy$heatlhy_var_beta_coef)), ]
+```
+## b BarPlot log fold change mean 
+
+```{r include=FALSE}
+
+
+
+ancom_true_unhealthy$group[ancom_true_unhealthy$heatlhy_var_beta_coef > 0] <- "Enriched"
+ancom_true_unhealthy$group[ancom_true_unhealthy$heatlhy_var_beta_coef < 0] <- "Depleted"
+
+
+ancom_true_unhealthy <- ancom_true_unhealthy[order(-abs(ancom_true_unhealthy$heatlhy_var_beta_coef)),]
+ancom_true_unhealthy
+
+rownames(ancom_true_unhealthy) <- NULL
+```
+
+```{r eval=FALSE, include=FALSE}
+write.xlsx(ancom_true_unhealthy, paste0("figures/4_diff_abund_table_results_heltVSunhelt_filt.xlsx") )
+
+ancom_true_unhealthy <- read.xlsx("figures/4_diff_abund_table_results_heltVSunhelt_filt.xlsx")
+table(ancom_true_unhealthy$group)
+```
+
+
+
+```{r echo=FALSE}
+ancom_true_unhealthy_top25 <- ancom_true_unhealthy[c(1:25),]
+ 
+
+png(paste0("figures/4_barplot_diff_abund_by_log2_heltVSunhelt_filter.png"),res=300,width=2500,height=2000)
+
+  ggplot(ancom_true_unhealthy_top25, aes(x = reorder(sp, heatlhy_var_beta_coef), y = heatlhy_var_beta_coef, fill = group)) +
+  geom_bar(stat = "identity",  color = "black", alpha = 0.7) +
+  scale_fill_manual(values=c("#a39dbf" ,"salmon3"   ))+
+  geom_errorbar(aes(ymin = heatlhy_var_beta_coef - heatlhy_var_se, ymax = heatlhy_var_beta_coef + heatlhy_var_se), width = 0.2) +
+  coord_flip() +
+  xlab("Species") +
+  ylab("Beta coefficient (log)") +
+  ggtitle("Differential Abundance Healthy vs Unhealthy") +  
+  theme_minimal()  +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 17, hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),  # Elimina el títol de la llegenda
+                legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+  dev.off() 
+  
+```
+
+
+
+
+
+## c Microviz
+
+
+
+
+
+```{r}
+
+# phylo -> amb la sample_data modificada
+
+
+
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+phyloseq_item_zeroabun %>%
+  comp_barplot(
+    tax_level = "Species", n_taxa = 14, other_name = "Other", 
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    ) +
+  facet_wrap(vars(healthy_var), scales = "free") + # scales = "free" is IMPORTANT!
+  coord_flip() +
+  labs(x = NULL, y = NULL) +
+  ggtitle("Most abundant species"
+  ) 
+
+```
+
+
+```{r}
+
+# ajuntar per grup
+
+
+
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee", "#DEC18CFF","darkseagreen", "lightcoral","#eeeeee")
+
+
+jpeg(paste0("figures/2_freq_MicroViz_Species_filter.jpeg"),width=8,height=5,units="in",res=300)
+phyloseq_item_zeroabun %>%
+  phyloseq::merge_samples(group = "healthy_var") %>%
+  comp_barplot(
+    tax_level = "Species", 
+    n_taxa = 14,
+    other_name = "Other",  
+    bar_width = 0.8,  
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal, 
+    merge_other = FALSE, 
+    bar_outline_colour = "#bcbcbc"
+  ) +
+  coord_flip() + 
+  labs(x = NULL, y = NULL) +
+  theme(
+    axis.text.x = element_text(size = 15),   # Mida de les etiquetes de l'eix X
+    axis.text.y = element_text(size = 15),   # Mida de les etiquetes de l'eix Y
+    legend.text = element_text(size = 15),   # Mida del text de la llegenda
+    legend.title = element_text(size = 15)   # Mida del títol de la llegenda
+  )
+dev.off()
+
+
+```
+
+
+```{r}
+
+# ajuntar per grup
+
+
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","lightsalmon", "#DEC18CFF","darkseagreen", "lightcoral","#eeeeee")
+
+
+
+
+jpeg(paste0("figures/2_freq_MicroViz_Genus_filter.jpeg"),width=8,height=5,units="in",res=300)
+phyloseq_item_zeroabun %>%
+  phyloseq::merge_samples(group = "healthy_var") %>%
+  comp_barplot(
+    tax_level = "Genus", 
+    n_taxa = 14,
+    other_name = "Other",  
+    bar_width = 0.8,  
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal, 
+    merge_other = FALSE, 
+    bar_outline_colour = "#bcbcbc"
+  ) +
+  coord_flip() + 
+  labs(x = NULL, y = NULL) +
+  theme(
+    axis.text.x = element_text(size = 15),   # Mida de les etiquetes de l'eix X
+    axis.text.y = element_text(size = 15),   # Mida de les etiquetes de l'eix Y
+    legend.text = element_text(size = 15),   # Mida del text de la llegenda
+    legend.title = element_text(size = 15)   # Mida del títol de la llegenda
+  )
+dev.off()
+```
+
+## d - genus
+
+```{r}
+combined_res <- ancom_true_unhealthy
+
+tax_table <- as.data.frame(tax_table(phyloseq_item_zeroabun))
+tax_table_g <- tax_table[,c(5:6)]
+
+
+table(combined_res$sp %in% tax_table_g$Species)
+
+combined_res$genus <- NULL
+combined_res <- merge(combined_res, tax_table_g, by.x = "sp", by.y = "Species", all.x = T)
+
+
+
+
+combined_res <- combined_res[order(combined_res$heatlhy_var_qval), ]
+# saveRDS(combined_res, "2.2_results_lm_healthy_score.rds")
+# write.xlsx(combined_res, "figures/2.2_results_lm_healthy_score.xlsx") 
+# 
+# 
+# combined_res <-  readRDS("2.2_results_lm_healthy_score.rds")
+```
+
+
+```{r}
+table(combined_res$Genus, combined_res$group)
+
+contingency_table <- table(combined_res$Genus, combined_res$group)
+# Convertir la taula de contingència a un data.frame
+contingency_df <- as.data.frame(contingency_table)
+
+# Ordenar el data.frame per les freqüències (valors de la taula)
+sorted_df <- contingency_df %>%
+  arrange(desc(Freq))
+
+# Mostrar la taula ordenada
+sorted_df
+
+
+
+colnames(sorted_df) <- c("Genus", "Group", "Freq")
+
+table(sorted_df$Freq == 0)
+
+# eliminar aquelles que no tenen una frequencia de 0
+
+sorted_df <- sorted_df[!sorted_df$Freq == 0,]
+#write.xlsx(sorted_df, "figures/2.2_results_lm_healthy_score_table_genus.xlsx") 
+
+
+```
+
+
+
+
+
+```{r}
+
+
+combined_res[combined_res$Genus == "Bacteroides",]
+```
+
+
+#### Plot
+
+
+
+
+3 o no fer res i fer algun tipus de plot amb el % que representa el genere de les sp selecionades amb lm (per a la figura no nomes posar un taula). Perque l'interesant es que en primer lloc hi ha els bacteroides ()
+
+
+##### ENRICHED
+
+```{r}
+# ENRICHED
+combined_res_en <- combined_res[combined_res$group == "Enriched",]
+
+combined_res_en
+table(duplicated(combined_res_en$Genus))
+
+
+
+df_count <- combined_res_en %>%
+  group_by(Genus) %>%
+  summarise(total_especies_gen = n())
+
+# Calcular el total d'espècies
+total_especies <- nrow(combined_res_en)
+
+# Afegir percentatge a la taula
+df_count$perc <- NA
+df_count$perc <- ((df_count$total_especies_gen / total_especies) * 100)
+ df_count
+
+ 
+ table(duplicated(df_count$Genus))
+ 
+ 
+ 
+ 
+ # Agrupar els gèneres amb percentatge < 1 com "Other"
+df_count_o <- df_count %>%
+  mutate(Genus = ifelse(perc < 3, "Other", as.character(Genus)))
+
+# Recalcular els percentatges després de la modificació
+df_sum <- df_count_o %>%
+  group_by(Genus) %>%
+  summarise(total_perc = sum(perc))
+
+
+
+
+df_sum <- df_sum[order(df_sum$total_perc, decreasing = F),]
+df_sum$total_perc <- round(df_sum$total_perc, 2)
+```
+
+
+```{r}
+customPal <- c( "lightcoral", "#2B3851FF","#E37E00FF","#1b9e77", "salmon3","#a39dbf", "lightgrey","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF" ,"darkseagreen","#887cbf" , "lightgrey")
+
+#library(memisc )
+library(forcats )
+df_sum$Genus <- fct_reorder(df_sum$Genus, df_sum$total_perc, .desc = F)
+
+# Crea el gràfic
+ggplot(df_sum, aes(fill = Genus, y = total_perc, x = "Enriched")) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs(
+    x = "Enriched",   # Nou nom per l'eix X
+    y = "Percentatge" # Nou nom per l'eix Y
+    ) 
+
+
+
+  ggtitle("Títol del Gràfic")  # Títol del gràfic
+```
+
+
+##### Depleted
+
+```{r}
+# Depleted
+combined_res_sep <- combined_res[combined_res$group == "Depleted",]
+
+combined_res_sep
+table(duplicated(combined_res_sep$Genus))
+
+
+
+df_count_dp <- combined_res_sep %>%
+  group_by(Genus) %>%
+  summarise(total_especies_gen = n())
+
+# Calcular el total d'espècies
+total_especies <- nrow(combined_res_sep)
+
+# Afegir percentatge a la taula
+df_count_dp$perc <- NA
+df_count_dp$perc <- ((df_count_dp$total_especies_gen / total_especies) * 100)
+ df_count_dp
+
+ 
+ table(duplicated(df_count_dp$Genus))
+ 
+ 
+ 
+ 
+ # Agrupar els gèneres amb percentatge < 1 com "Other"
+df_count_o_dp <- df_count_dp %>%
+  mutate(Genus = ifelse(perc < 4, "Other", as.character(Genus)))
+
+# Recalcular els percentatges després de la modificació
+df_sum_dp <- df_count_o_dp %>%
+  group_by(Genus) %>%
+  summarise(total_perc = sum(perc))
+
+
+
+
+df_sum_dp <- df_sum_dp[order(df_sum_dp$total_perc, decreasing = F),]
+df_sum_dp$total_perc <- round(df_sum_dp$total_perc, 2)
+```
+
+
+```{r}
+customPal <- c( "lightcoral", "#2B3851FF","#E37E00FF","#1b9e77", "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF", "#a39dbf", "#DEC18CFF","darkseagreen","#887cbf" , "lightgrey")
+
+library(memisc )
+library(forcats )
+df_sum_dp$Genus <- fct_reorder(df_sum_dp$Genus, df_sum_dp$total_perc, .desc = F)
+
+# Crea el gràfic
+ggplot(df_sum_dp, aes(fill = Genus, y = total_perc, x = "Depleted")) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs(
+    x = "Enriched",   # Nou nom per l'eix X
+    y = "Percentatge" # Nou nom per l'eix Y
+    ) 
+
+
+
+  ggtitle("Títol del Gràfic")  # Títol del gràfic
+```
+
+##### ALL
+
+```{r}
+# ENRICHED
+df_sum_dp$group <- "Depleted"
+
+df_sum$group <- "Enriched" 
+df_sum_all <- rbind(df_sum_dp, df_sum)
+```
+
+
+```{r}
+customPal <- c( "lightcoral", "#eda974" ,"#51151FFF","#DEC18CFF","salmon4", "#E37E00FF","#d95f02","#887cbf","#483e78" ,"#2B3851FF", "#9e9bb0", "#4a475c","#D9AD29FF","#703030" , "salmon1","salmon3","lightgrey")
+
+
+
+
+
+
+#D9AD29FF
+library(memisc )
+library(forcats )
+df_sum_all$Genus <- fct_reorder(df_sum_all$Genus, df_sum_all$total_perc, .desc = F)
+
+# Crea el gràfic
+
+jpeg(paste0("figures/4_barplot_genus_Enriched_Depleted_healthy_var_zeros.jpeg"),width=6,height=5,units="in",res=300)
+ggplot(df_sum_all, aes(fill = Genus, y = total_perc, x = group)) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs( title = "Genus percentage",
+    x = "",   # Nou nom per l'eix X
+    y = "Percentage" # Nou nom per l'eix Y
+    ) 
+
+dev.off()  
+```
+
+

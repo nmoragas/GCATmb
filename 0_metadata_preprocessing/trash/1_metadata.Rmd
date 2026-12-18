@@ -1,0 +1,4471 @@
+---
+title: "1_metadata_preparation"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+
+```{r}
+# library
+library(dplyr)
+library(openxlsx)
+```
+
+
+     
+    
+```{r}
+dir_data <- "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/out/"
+
+metadata <- readRDS("metadata_SCD_2024_ps.rds")
+metadata
+```
+
+# llistat variables interes:
+
+per veure totes les variables disponibles: /mnt/typhon/data/GCAT/GCAT_Freeze_September2022/variables_baseline_categories.xlsx
+
+
+variables d'interes, veure: *on_going*
+
+# 0 questionari incomplete
+
+A 23/10/2024 quines mostres sequenciades no tenen el questionari femta complet:
+
+```{r}
+incomplate <- read.csv("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/data/GCATMb_fecal_incomplete_DATA_2024_10_23.csv")
+incomplate
+
+
+table(incomplate$id_icobiobanc %in% metadata$id_icobiobanc)
+
+incomplate_seq <- incomplate[incomplate$id_icobiobanc %in% metadata$id_icobiobanc,] #262
+
+write.xlsx(incomplate_seq, "incomplate_seq_feces_23102024.xlsx")
+```
+
+# 1 demografic data
+
+DB -> metadata.R
+
+Primera preparació. dades edat, sexe, bmi etc
+
+```{r eval=FALSE, include=FALSE}
+# LOAD DATA
+
+
+dades2024<- read.table("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/data/Ids_GCATMicrobioma_BGI_Proquinorte_sexe_edat_municipi_1300_label.csv", sep = ",", header = TRUE)
+
+dades_est_ingressos<-read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/questionari_nivell1.csv", sep=";", header = T)  
+
+dades_bmi_who<-read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/mesures_nivell1.csv", sep=";", header = T)
+dades_bmi_who_subset<-dades_bmi_who[,c(1,8)]
+# Removing the = notation
+
+dades_est_ingressos$entity_id<-gsub("^=E","E", dades_est_ingressos$entity_id)
+dades_bmi_who_subset$entity_id<-gsub("^=E","E", dades_bmi_who_subset$entity_id)
+
+# Subsetegem:
+
+dades_est_ingressos_subset<-dades_est_ingressos[,c(1,22,28)]
+
+class(dades_est_ingressos_subset$ESTUDIOS)
+character
+levels(dades_est_ingressos_subset$ESTUDIOS)
+
+dades_est_ingressos_subset$ESTUDIOS<-as.factor(dades_est_ingressos_subset$ESTUDIOS)
+levels(dades_est_ingressos_subset$ESTUDIOS)
+# [1] "0"    "1"    "2"    "3"    "4"    "5"    "6"    "7"    "NULL"
+
+
+# if your CSV file uses "NULL" to denote missing values instead of "NA", you should convert these "NULL" values to "NA" so that R recognizes them correctly as missing values.
+
+# If you have multiple columns or want to convert NULL values in the entire dataframe:
+dades_est_ingressos_subset[dades_est_ingressos_subset == "NULL"] <- NA
+levels(dades_est_ingressos_subset$ESTUDIOS)
+
+dades_est_ingressos_subset$ESTUDIOS <- factor(dades_est_ingressos_subset$ESTUDIOS)
+levels(dades_est_ingressos_subset$ESTUDIOS)
+
+# Drop unused levels
+dades_est_ingressos_subset$ESTUDIOS <- droplevels(dades_est_ingressos_subset$ESTUDIOS)
+levels(dades_est_ingressos_subset$ESTUDIOS)
+
+# [1] "0" "1" "2" "3" "4" "5" "6" "7"
+
+# No surt NA, com s'espera en R
+
+#
+dades_est_ingressos_subset$ESTUDIOS <- factor(dades_est_ingressos_subset$ESTUDIOS)
+table(dades_est_ingressos_subset$ESTUDIOS)
+# 0    1    2    3    4    5    6    7 
+# 60   76 2194 1999 2136 2799 2759 7243 --> Suma 19266
+
+
+table(is.na(dades_est_ingressos_subset$ESTUDIOS))
+# 104 NA 
+# Convert empty strings to NA
+
+# Victor em comenta que els NA haurien d'anar a No response.
+
+# Victor(email 07/08/24) m'ha dit que ho sumi a No response tots els NA
+
+dades_est_ingressos_subset$ESTUDIOS[is.na(dades_est_ingressos_subset$ESTUDIOS)]<-"7"
+
+library(forcats)
+dades_est_ingressos_subset$ESTUDIOS <- fct_recode(dades_est_ingressos_subset$ESTUDIOS, 
+                                                  "No studies" = "0",
+                                                  "Primary studies" = "1",
+                                                  "Secondary studies" = "2",
+                                                  "Professional education" = "3",
+                                                  "Sixth Form" = "4",
+                                                  "Professional education" ="5",
+                                                  "Higher education" = "6",
+                                                  "No response" = "7")  
+
+table(dades_est_ingressos_subset$ESTUDIOS)
+# No studies        Primary studies      Secondary studies Professional education             Sixth Form 
+# 60                     76                   2194                   4798                   2136 
+# Higher education            No response 
+# 2759                   7347 
+
+# Now, no reponse include NA.
+
+desired_order<-c("No studies","Primary studies","Secondary studies", "Sixth Form", "Professional education", "Higher education", "No response" )
+
+
+dades_est_ingressos_subset$ESTUDIOS<-factor(dades_est_ingressos_subset$ESTUDIOS, levels=desired_order)
+
+table(dades_est_ingressos_subset$ESTUDIOS)
+
+# No studies        Primary studies      Secondary studies             Sixth Form Professional education 
+# 60                     76                   2194                   2136                   4798 
+# Higher education            No response 
+# 2759                   7347 
+
+
+###### Variable INGRESOS
+
+table(dades_est_ingressos_subset$INGRESOS)
+
+table(is.na(dades_est_ingressos_subset$INGRESOS))
+
+# 105 amb NA.
+
+# Victor me indicó de reducir número de niveles, aquí tenemos 6 niveles + no respuesta. Lo paso a 4
+
+
+# Función para recodificar los números en cadenas de caracteres
+recodificar <- function(valor) {
+  if (is.na(valor)) {
+    return("NA")
+  } else if (valor == 1) {
+    return("<18000€")
+  } else if (valor == 2) {
+    return("18000 - 30999€")
+  } else if (valor == 3) {
+    return("31000 - 51999€")
+  } else if (valor == 4) {
+    return(">=52000€")
+  } else if (valor == 5) {
+    return(">=52000€")
+  } else if (valor == 0) {
+    return("No response")
+  } else {
+    return("NA")
+  }
+}
+
+dades_est_ingressos_subset <- dades_est_ingressos_subset %>%
+  mutate(INGRESOS_num = sapply(INGRESOS, recodificar))
+
+# NULL seran NA, i ho passem a No response seguint indicacions. N'hi ha un valor semblant a l'altra variable.
+
+table(dades_est_ingressos_subset$INGRESOS_num)
+# <18000€       >=52000€ 18000 - 30999€ 31000 - 51999€             NA    No response 
+# 2852           3770           5584           5620            105           1439 
+
+
+
+dades_est_ingressos_subset$INGRESOS_num[dades_est_ingressos_subset$INGRESOS_num == "NA"]<-"No response"
+
+
+desired_order<-c("<18000€","18000 - 30999€","31000 - 51999€", ">=52000€", "No response" )
+
+
+dades_est_ingressos_subset$INGRESOS_num<-factor(dades_est_ingressos_subset$INGRESOS_num, levels=desired_order)
+
+table(dades_est_ingressos_subset$INGRESOS_num)
+# <18000€ 18000 - 30999€ 31000 - 51999€       >=52000€    No response 
+# 2852           5584           5620           3770           1544
+
+dades_est_ingressos_def<-dades_est_ingressos_subset[,-3]
+
+metadata_SCD_2024<-merge(dades2024,dades_est_ingressos_def, by="entity_id")
+metadata_SCD_2024<-merge(metadata_SCD_2024,dades_bmi_who_subset, by="entity_id")
+
+table(metadata_SCD_2024$shotgun_bgi)
+#1300 all data
+
+metadata_SCD_2024<- metadata_SCD_2024[,-c(3,4,5)]
+
+colnames(metadata_SCD_2024)[colnames(metadata_SCD_2024) == "admin_participant_gender"] <- "Sex"
+colnames(metadata_SCD_2024)[colnames(metadata_SCD_2024) == "icf_part_age"] <- "Age"
+colnames(metadata_SCD_2024)[colnames(metadata_SCD_2024) == "icf_part_city"] <- "City"
+colnames(metadata_SCD_2024)[colnames(metadata_SCD_2024) == "icf_part_postalcode"] <- "Postal_code"
+colnames(metadata_SCD_2024)[colnames(metadata_SCD_2024) == "icf_part_provincia"] <- "Province"
+colnames(metadata_SCD_2024)[colnames(metadata_SCD_2024) == "ESTUDIOS"] <- "Studies"
+colnames(metadata_SCD_2024)[colnames(metadata_SCD_2024) == "INGRESOS_num"] <- "Annual_income"
+colnames(metadata_SCD_2024)[colnames(metadata_SCD_2024) == "BMI_WHO"] <- "BMI"
+######
+# Correcting the Barcelona province postal code (adding a leading 0)
+metadata_SCD_2024 <- metadata_SCD_2024 %>%
+  mutate(Postal_code = as.character(Postal_code), # Ensure it's in character format
+         Postal_code = ifelse(substr(Postal_code, 1, 1) == "8", 
+                              paste0("0", Postal_code), 
+                              Postal_code))
+
+
+### Dades municipals:
+
+# https://www.idescat.cat/serveis/biblioteca/publicacions/b1698505 # Volum 2021. El més actual a 08/08/2024
+# municipis2021.csv
+library(readr)
+# ruralisme <- read_csv("municipis2021.csv", locale = locale(encoding = "UTF-8"))
+ruralisme <- read_delim("municipis2021.csv", delim=";", locale = locale(encoding = "ISO-8859-1"))
+
+
+table(metadata_SCD_2024$City %in% ruralisme$Municipi)
+
+# FALSE  TRUE 
+# 1  1299 
+missing_items <- metadata_SCD_2024$City[!metadata_SCD_2024$City %in% ruralisme$Municipi]
+
+# Tenim informat codi postal: 43151. Els Pallaresos
+
+metadata_SCD_2024$City[metadata_SCD_2024$Postal_code == 43151] <- "Pallaresos, els"
+
+table(metadata_SCD_2024$City %in% ruralisme$Municipi)
+# TRUE 
+# 1300 
+
+metadata_SCD_2024_def<-merge(metadata_SCD_2024, ruralisme, by.x="City", by.y="Municipi")
+metadata_SCD_2024_def<-metadata_SCD_2024_def[,-c(11,12)]
+
+colnames(metadata_SCD_2024_def)[colnames(metadata_SCD_2024_def) == "Classificació degurba"] <- "Exposome_urbanization"
+colnames(metadata_SCD_2024_def)[colnames(metadata_SCD_2024_def) == "City"] <- "Locality"
+
+# Rearranging table
+
+new_order<-c(2,3,4,5,1,6,7,8,9,10,11)
+
+metadata_SCD_2024_def<-metadata_SCD_2024_def[,new_order]
+
+# Hi ha un error Àger com a Barcelona NOP ;D 
+
+metadata_SCD_2024_def$Postal_code[metadata_SCD_2024_def$Locality =="Àger"]<- "25691"
+
+metadata_SCD_2024_def$Province[metadata_SCD_2024_def$Locality =="Àger"]<- "Lleida"
+
+# Renaming:
+
+# Arees rural<- Rural_zone
+# Arees semidenses  <- Semidense_area
+# Ciutats <- Cities
+
+
+library(forcats)
+metadata_SCD_2024_def$Exposome_urbanization<-as.factor(metadata_SCD_2024_def$Exposome_urbanization)
+metadata_SCD_2024_def$Exposome_urbanization <- fct_recode(metadata_SCD_2024_def$Exposome_urbanization, 
+                                                   "Rural_areas" =  "Àrees rurals",
+                                                  "Cities" =  "Ciutats",
+                                                  "Semidense_area" =   "Localitats i àrees semidenses") 
+
+
+
+
+
+
+# Hem d'introduir les comarques pel mapa:
+
+# https://www.idescat.cat/codis/?id=50&n=9&lang=es
+#Fitxer descarregat mpiscatalunya.csv (separated by ,)
+# He transformat en excel perquè sortia com una taca d'aigua idescat.
+library(openxlsx)
+comarques<-read.xlsx("mpiscatalunya.xlsx")
+
+colnames(metadata_SCD_2024_def)
+colnames(comarques)
+
+
+names(comarques)[names(comarques) == "Nom"] <- "Locality"
+
+
+metadata_SCD_2024_def<-merge(metadata_SCD_2024_def, comarques, by="Locality")         
+
+
+# creating Age per ranks as new variable in df:
+
+metadata_SCD_2024_def <- metadata_SCD_2024_def %>%
+  mutate(AgeGroup = case_when(
+    Age >=43 & Age <=53 ~ "43-53",
+    Age >= 54 & Age <= 64 ~ "54-64",
+    Age >= 65 & Age <= 73 ~ "65-73",
+  ))
+
+
+# Rearranging table
+
+new_order<-c(2,3,4,5,15, 10,8,9,11,1,6,14,7)
+
+metadata_SCD_2024_def<-metadata_SCD_2024_def[,new_order]
+
+# REPASSOS FINALS:
+
+metadata_SCD_2024<-metadata_SCD_2024_def
+str(metadata_SCD_2024)
+metadata_SCD_2024$Sex<-as.factor(metadata_SCD_2024$Sex)
+metadata_SCD_2024$AgeGroup<-as.factor(metadata_SCD_2024$AgeGroup)
+metadata_SCD_2024$Locality<-as.factor(metadata_SCD_2024$Locality)
+metadata_SCD_2024$Province<-as.factor(metadata_SCD_2024$Province)
+metadata_SCD_2024$Nom.comarca<-as.factor(metadata_SCD_2024$Nom.comarca)
+metadata_SCD_2024$Postal_code<-as.factor(metadata_SCD_2024$Postal_code)
+metadata_SCD_2024$BMI<-as.factor(metadata_SCD_2024$BMI)
+
+str(metadata_SCD_2024)
+
+# Surprisme BMI 5 levels. The NULL
+
+metadata_SCD_2024$BMI[metadata_SCD_2024$BMI == "NULL"] <- NA
+levels(metadata_SCD_2024$BMI)
+
+# Drop unused levels
+metadata_SCD_2024$BMI <- droplevels(metadata_SCD_2024$BMI)
+levels(metadata_SCD_2024$BMI)
+
+str(metadata_SCD_2024$BMI)
+# Factor w/ 4 levels "1","2","3","4": 3 3 3 4 3 3 2 3 2 4 ...
+
+```
+
+
+```{r eval=FALSE, include=FALSE}
+# ## save as:  -> tornat a guardar més endavant
+# saveRDS(metadata_SCD_2024,"metadata_SCD_2024_ps.rds")
+# 
+# # write.table(metadata_SCD_2024_def, file = "metadata_SCD_2024.txt", sep = ";", row.names = FALSE, col.names = TRUE, quote = FALSE)
+# 
+# writexl::write_xlsx(metadata_SCD_2024_def, path = "metadata_SCD_2024.xlsx")
+
+
+```
+
+
+# 2 medical data
+
+de moment nomes: adenoma - cancer
+
+A construir les dues variables segons les seguent variables reportades:
+!ATENCIÓ! variable càncer per a qualsevol càncer.
+
+
+- adenoma / cancer -> questionari_nivell1.csv/
+                                    CRIBADO_HECES_RESULTADO - Resultat de l'última prova
+
+                                    1="Normal",
+                                    20="Anormal NS/NC",
+                                    21="Pòlip o  adenoma",
+                                    22="Diverticle",
+                                    23"Fisura",
+                                    24="Hemorroides",
+                                    25="Càncer",
+                                    26="Altres",
+                                    0="NS/NC"
+
+
+idem per: 
+    CRIBADO_MAMOGRAFIA_RESULTADO - 24="Càncer
+    CRIBADO_CITOLOGIA_RESULTADO - 24="Càncer
+    
+
+
+- cancer  - conditions_nivell1.csv:
+                                  DISEASE:
+                                  
+                                  *"CANCER"* -------------
+                                  "DIABETES", "HTA","HIPERCOLESTEROLEMIA", "ICTUS","INFARTO","ANGINA","HELICOBACTER","CROHN","COLITIS",
+                                  *"POLIPOS",* ---------------
+                                  "HEPATITIS","ALERGIA","RINITIS","ECZEMA","PSORIASIS","ARTRITIS","LUPUS","EPOC","ASMA","OSTEOPOROSIS","DEPRESION","MIGRANA","ESQUIZOFRENIA","ALZHEIMER","PARKINSON","HEREDITARIA","NS_NC","E1","E2","E3","E4","E5","E6","E7","E8","CANCER2","CANCER3"
+                                    
+
+
+```{r}
+# load data
+metadata_SCD_2024 <- readRDS("metadata_SCD_2024_ps.rds")
+
+meta_questionari <-read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/questionari_nivell1.csv", sep=";", header = T)  
+meta_questionari$entity_id<-gsub("^=E","E", meta_questionari$entity_id)
+
+
+
+
+meta_conditions <-read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/conditions_nivell1.csv", sep=";", header = T)  
+meta_conditions$entity_id<-gsub("^=E","E", meta_conditions$entity_id)
+```
+
+
+```{r}
+# seleccio mostres sequenciades
+meta_questionari <- meta_questionari[meta_questionari$entity_id %in% metadata_SCD_2024$entity_id,]
+meta_conditions <- meta_conditions[meta_conditions$entity_id %in% metadata_SCD_2024$entity_id,]
+
+
+meta_conditions <- meta_conditions[meta_conditions$FAMILIAR == "PARTICIPANT",]
+```
+
+
+```{r}
+# creació variable adenoma_polyp (TRUE/FALSE)
+
+
+# id_polips
+meta_questionari_polips <- meta_questionari[meta_questionari$CRIBADO_HECES_RESULTADO == 21,]
+meta_conditions_polips  <- meta_conditions[meta_conditions$DISEASE == "POLIPOS",]
+
+id_polipos <- c(meta_questionari_polips$entity_id, meta_conditions_polips$entity_id)
+table(duplicated(id_polipos))
+# FALSE  TRUE 
+#    68     6 
+   
+   
+metadata_SCD_2024$adenoma_polyp <- rep('no', nrow(metadata_SCD_2024))
+metadata_SCD_2024$adenoma_polyp[which(metadata_SCD_2024$entity_id %in% id_polipos)] <- 'yes'
+
+table(metadata_SCD_2024$adenoma_polyp)
+#   no   yes 
+#  1232    68 
+
+
+```
+
+
+
+```{r}
+# creació variable cancer (all)
+
+
+# id_polips
+meta_questionari_cancer <- meta_questionari[meta_questionari$CRIBADO_HECES_RESULTADO == 25 | meta_questionari$CRIBADO_MAMOGRAFIA_RESULTADO == 24 | meta_questionari$CRIBADO_CITOLOGIA_RESULTADO == 24 ,]
+meta_conditions_cancer  <-meta_conditions[meta_conditions$DISEASE == "CANCER" | meta_conditions$DISEASE == "CANCER2" | meta_conditions$DISEASE == "CANCER2",]
+
+id_cancer <- c(meta_questionari_cancer$entity_id, meta_conditions_cancer$entity_id)
+table(duplicated(id_cancer))
+# FALSE  TRUE 
+#   34     6 
+   
+   
+metadata_SCD_2024$cancer <- rep('no', nrow(metadata_SCD_2024))
+metadata_SCD_2024$cancer[which(metadata_SCD_2024$entity_id %in% id_cancer)] <- 'yes'
+
+table(metadata_SCD_2024$cancer)
+# # no    yes 
+#  1266    34 
+
+
+```
+```{r}
+# other modifications
+
+metadata_SCD_2024$BMI <- as.numeric(metadata_SCD_2024$BMI)
+
+metadata_SCD_2024$adenoma_polyp <- as.factor(metadata_SCD_2024$adenoma_polyp)
+metadata_SCD_2024$cancer <- as.factor(metadata_SCD_2024$cancer)
+```
+
+```{r}
+# no data to Canviar Not defined to NA. 
+
+
+# Studies. No response -> NA
+table(is.na(metadata_SCD_2024$Studies))
+table(metadata_SCD_2024$Studies) #   No response  586
+   
+metadata_SCD_2024$Studies[metadata_SCD_2024$Studies == "No response"] <- NA 
+metadata_SCD_2024$Studies <- droplevels(metadata_SCD_2024$Studies)
+table(metadata_SCD_2024$Studies)
+
+
+# Annual_income. No response -> NA
+table(is.na(metadata_SCD_2024$Annual_income))
+table(metadata_SCD_2024$Annual_income) #   No response  45 
+   
+metadata_SCD_2024$Annual_income[metadata_SCD_2024$Annual_income == "No response"] <- NA 
+metadata_SCD_2024$Annual_income <- droplevels(metadata_SCD_2024$Annual_income)
+table(metadata_SCD_2024$Annual_income)
+
+```
+
+
+```{r}
+
+
+## save as:
+saveRDS(metadata_SCD_2024,"metadata_SCD_2024_ps.rds")
+write.xlsx(metadata_SCD_2024, "metadata_SCD_2024.xlsx")
+
+```
+
+
+
+pel moment nomes aquestes - per a valoració de fer un poster.
+pendent ampliar variables a futur
+
+
+# 3 modificació
+
+S'afegeixen més variables d'interes.
+
+- Ethnicity - ETNIA_PARTICIPANTE - Questionari1
+- Smoking status - FUMAR_100 - Questionari1
+- Alcohol consumption
+- Mediterranean Diet Adherence
+- BMI
+- Obesity
+- Diabetes
+- Cardiobascular disease
+- digestive diseases: (Colorectal adenoma, colorectal cancer, etc)
+- Women related health (Age at menarche (among women), Age at menopause (among women), Breast adenoma, Breast cancer, Oral contraceptive use, Hormone replacement therapy (HRT)
+use
+- Men related health - Prostate cancer
+- autoimmune diseases,
+- respiratory diseases
+- cancer (yes/no)
+
+
+
+## load data
+
+```{r}
+
+metadata_SCD_2024 <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/0_metadata_preprocessing/metadata_SCD_2024_ps.rds")
+
+```
+
+
+
+```{r}
+# Questionar1
+Questionari1 <- read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/questionari_nivell1.csv", sep=";", header = T)  
+Questionari1$entity_id <-gsub("^=E","E", Questionari1$entity_id)
+
+## select GCATmb patients:
+
+table(Questionari1$entity_id %in% metadata_SCD_2024$entity_id)
+Questionari1 <- Questionari1[Questionari1$entity_id %in% metadata_SCD_2024$entity_id,]
+
+## ordenar
+identical(Questionari1$entity_id , metadata_SCD_2024$entity_id)
+Questionari1 <- Questionari1[match(metadata_SCD_2024$entity_id, Questionari1$entity_id),]
+
+```
+
+
+```{r}
+#  Mesures1
+Mesures1 <- read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/mesures_nivell1.csv", sep=";", header = T)  
+Mesures1$entity_id <-gsub("^=E","E", Mesures1$entity_id)
+
+# select GCATmb patients:
+
+table(Mesures1$entity_id %in% metadata_SCD_2024$entity_id)
+Mesures1 <- Mesures1[Mesures1$entity_id %in% metadata_SCD_2024$entity_id,]
+
+# ordenar
+identical(Mesures1$entity_id , metadata_SCD_2024$entity_id)
+Mesures1 <- Mesures1[match(metadata_SCD_2024$entity_id, Mesures1$entity_id),]
+
+
+```
+
+
+```{r}
+
+
+Conditions1 <- read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/conditions_nivell1.csv", sep=";", header = T)  
+Conditions1$entity_id <-gsub("^=E","E", Conditions1$entity_id)
+
+# select GCATmb patients:
+
+table(Conditions1$entity_id %in% metadata_SCD_2024$entity_id)
+Conditions1 <- Conditions1[Conditions1$entity_id %in% metadata_SCD_2024$entity_id,]
+
+
+
+# nomes dades participant
+
+Conditions1 <- Conditions1[Conditions1$FAMILIAR == "PARTICIPANT",]
+table(duplicated(Conditions1$entity_id))
+
+# ordenar
+identical(Conditions1$entity_id , metadata_SCD_2024$entity_id)
+Conditions1 <- Conditions1[match(metadata_SCD_2024$entity_id, Conditions1$entity_id),]
+
+
+```
+```{r}
+# TensionArterial1
+tension_arterial <- read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/ta_nivell1.csv", sep=";", header = T)  
+tension_arterial$entity_id <-gsub("^=E","E", tension_arterial$entity_id)
+
+tension_arterial
+
+table(tension_arterial$hypertension)
+
+
+
+# select GCATmb patients:
+
+table(tension_arterial$entity_id %in% metadata_SCD_2024$entity_id)
+tension_arterial <- tension_arterial[tension_arterial$entity_id %in% metadata_SCD_2024$entity_id,]
+
+# ordenar
+identical(tension_arterial$entity_id , metadata_SCD_2024$entity_id)
+tension_arterial <- tension_arterial[match(metadata_SCD_2024$entity_id, tension_arterial$entity_id),]
+
+table(tension_arterial$hypertension)
+
+```
+
+
+
+
+## Ethnicity - ETNIA_PARTICIPANTE - Questionari1
+
+"1=Blanca/caucàsica;2=Negra;3=Asiàtica;4=Gitana;5=Magribina;6=Hispana o latina;7=Altres;0=No ho sap/No contesta"
+
+```{r}
+#afegir columna
+metadata_SCD_2024$Ethnicity <- Questionari1$ETNIA_PARTICIPANTE
+
+table(metadata_SCD_2024$Ethnicity)
+
+#recodificar
+metadata_SCD_2024$Ethnicity[metadata_SCD_2024$Ethnicity == "1"] <- "White/Caucasian" 
+metadata_SCD_2024$Ethnicity[metadata_SCD_2024$Ethnicity == "2"] <- "Black" 
+metadata_SCD_2024$Ethnicity[metadata_SCD_2024$Ethnicity == "3"] <- "Asian" 
+metadata_SCD_2024$Ethnicity[metadata_SCD_2024$Ethnicity == "4"] <- "Gipsy" 
+metadata_SCD_2024$Ethnicity[metadata_SCD_2024$Ethnicity == "5"] <- "Maghrebin" 
+metadata_SCD_2024$Ethnicity[metadata_SCD_2024$Ethnicity == "6"] <- "Hispanic/Latin" 
+metadata_SCD_2024$Ethnicity[metadata_SCD_2024$Ethnicity == "7"] <- "Other" 
+metadata_SCD_2024$Ethnicity[metadata_SCD_2024$Ethnicity == "NULL"] <- NA 
+
+
+
+```
+
+
+
+## Smoking status - FUMAR_100 - Questionari1
+
+"1=Sí;2=No;0=No ho sap/No contesta"
+
+```{r}
+#afegir columna
+metadata_SCD_2024$Smoking_status <- Questionari1$FUMAR_100
+
+table(metadata_SCD_2024$Smoking_status)
+
+#recodificar
+metadata_SCD_2024$Smoking_status[metadata_SCD_2024$Smoking_status == "1"] <- "Former" 
+metadata_SCD_2024$Smoking_status[metadata_SCD_2024$Smoking_status == "2"] <- "Never" 
+metadata_SCD_2024$Smoking_status[metadata_SCD_2024$Smoking_status == "0"] <- NA 
+
+
+
+# FUMAR_ACTUALIDAD
+# "1=Sí;2=No;0=No ho sap/No contesta"
+metadata_SCD_2024$Smoking_status[Questionari1$FUMAR_ACTUALIDAD == "1"] <- "Current" 
+
+table(metadata_SCD_2024$Smoking_status)
+
+
+```
+
+
+## Alcohol consumption - - Questionari1
+
+ALCOHOL_ACTUAL
+"1=Mai o menys d'un cop al mes; 2=1 cop al mes;3=2 o 3 cops al mes;4=1 cop a la setmana;5=2 o 3 cops a la setmana;6=De 4 a 6 cops a la setmana;7=1 cop al dia;8=2 cops o més al dia;0=No ho sap/No contesta"
+
+EXALCOHOL_FRECUENCIA
+
+
+```{r}
+#afegir columna
+metadata_SCD_2024$Alcohol_consumption <- Questionari1$ALCOHOL_ACTUAL
+
+table(metadata_SCD_2024$Alcohol_consumption)
+
+#recodificar
+# metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "1"] <- "never or < 1/month" 
+# metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "2"] <- "1/month" 
+# metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "3"] <- "2-3/month" 
+# metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "4"] <- "1/week" 
+# metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "5"] <- "2-3/week" 
+# metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "6"] <- "4-6/week" 
+# metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "7"] <- "1/day" 
+# metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "7"] <- "=>2/day" 
+# metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "0"] <- NA 
+
+metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "1"] <- "never or < 1/month"
+metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "2"] <- "Current"
+metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "3"] <- "Current"
+metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "4"] <- "Current"
+metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "5"] <- "Current"
+metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "6"] <- "Current"
+metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "7"] <- "Current"
+metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "8"] <- "Current"
+metadata_SCD_2024$Alcohol_consumption[metadata_SCD_2024$Alcohol_consumption == "0"] <- NA
+
+
+metadata_SCD_2024$Alcohol_consumption[Questionari1$EXALCOHOL_FRECUENCIA != "NULL"] <- "Former" 
+
+table(metadata_SCD_2024$Alcohol_consumption)
+
+
+
+
+```
+## Mediterranean Diet Adherence - Questionari1
+
+
+predimed_cat
+Mediterranean Diet Adherence
+(PrediMed Score)
+
+
+"1=low [0-5), 2=medium [5-9), 3=high" [9-Inf)
+
+```{r}
+#afegir columna
+metadata_SCD_2024$Mediterranean_diet <- Questionari1$predimed_cat
+
+table(metadata_SCD_2024$Mediterranean_diet)
+
+#recodificar
+
+metadata_SCD_2024$Mediterranean_diet[metadata_SCD_2024$Mediterranean_diet == "1"] <- "Low"
+metadata_SCD_2024$Mediterranean_diet[metadata_SCD_2024$Mediterranean_diet == "2"] <- "Medium"
+metadata_SCD_2024$Mediterranean_diet[metadata_SCD_2024$Mediterranean_diet == "3"] <- "High"
+metadata_SCD_2024$Mediterranean_diet[metadata_SCD_2024$Mediterranean_diet == "NULL"] <- NA
+
+
+
+table(metadata_SCD_2024$Mediterranean_diet)
+
+
+
+
+```
+
+## BMI - Mesures1
+
+1=underweight,2=normal weight,3=overweight,4=obesity
+
+```{r}
+#afegir columna
+metadata_SCD_2024$bmi <- Mesures1$BMI_WHO
+
+table(metadata_SCD_2024$bmi)
+
+metadata_SCD_2024$bmi[metadata_SCD_2024$bmi == "1"] <- "Underweight"
+metadata_SCD_2024$bmi[metadata_SCD_2024$bmi == "2"] <- "Normal"
+metadata_SCD_2024$bmi[metadata_SCD_2024$bmi == "3"] <- "Overweight"
+metadata_SCD_2024$bmi[metadata_SCD_2024$bmi == "4"] <- "Obesity"
+metadata_SCD_2024$bmi[metadata_SCD_2024$bmi == "NULL"] <- "NA"
+
+table(metadata_SCD_2024$bmi)
+
+```
+
+
+## Obesity
+
+BMI_WHO_OBESITY
+Mesures1
+
+1=si,0=no
+
+
+```{r}
+#afegir columna
+metadata_SCD_2024$Obesity <- Mesures1$BMI_WHO_OBESITY
+
+table(metadata_SCD_2024$Obesity)
+
+#recodificar
+
+metadata_SCD_2024$Obesity[metadata_SCD_2024$Obesity == "0"] <- "Yes"
+metadata_SCD_2024$Obesity[metadata_SCD_2024$Obesity == "1"] <- "No"
+
+metadata_SCD_2024$Obesity[metadata_SCD_2024$Obesity == "NULL"] <- NA
+
+
+
+table(metadata_SCD_2024$Obesity)
+
+
+
+
+```
+
+
+
+## Diabetes
+
+
+```{r}
+metadata_SCD_2024$Diabetes <- c("No")
+  
+
+table(Conditions1$DISEASE)
+
+#recodificar
+
+is_yes_diabetes <- Conditions1[Conditions1$DISEASE == "DIABETES",]
+is_yes_diabetes <- is_yes_diabetes$entity_id
+  
+  
+metadata_SCD_2024$Diabetes[metadata_SCD_2024$entity_id %in% is_yes_diabetes] <- "Yes"
+table(metadata_SCD_2024$Diabetes)
+
+
+
+
+```
+
+
+
+
+
+## Cardiobascular disease - Conditions1
+
+
+HTA (Hipertensió arterial)
+HIPERCOLESTEROLEMIA (Hipercolesterolèmia)
+ICTUS (Accident cerebrovascular o embòlia)
+INFARTO (Infart de miocardi)
+ANGINA (Angina de pit)
+
+Conditions1
+
+```{r}
+
+
+# HTA - (Hipertensió arterial)
+is_yes_HTA <- Conditions1[Conditions1$DISEASE == "HTA",]
+is_yes_HTA <- is_yes_HTA$entity_id
+
+metadata_SCD_2024$HTA <- c("No")
+metadata_SCD_2024$HTA[metadata_SCD_2024$entity_id %in% is_yes_HTA] <- "Yes"
+
+
+
+# HIPERCOLESTEROLEMIA
+is_yes_hiper <- Conditions1[Conditions1$DISEASE == "HIPERCOLESTEROLEMIA",]
+is_yes_hiper <- is_yes_hiper$entity_id
+
+metadata_SCD_2024$Hypercholesterolemia <- c("No")
+metadata_SCD_2024$Hypercholesterolemia[metadata_SCD_2024$entity_id %in% is_yes_hiper] <- "Yes"
+
+
+
+
+# ICTUS
+is_yes_ICTUS <- Conditions1[Conditions1$DISEASE == "ICTUS",]
+is_yes_ICTUS <- is_yes_ICTUS$entity_id
+
+metadata_SCD_2024$Stroke <- c("No")
+metadata_SCD_2024$Stroke[metadata_SCD_2024$entity_id %in% is_yes_ICTUS] <- "Yes"
+
+
+# INFARTO
+is_yes_infarto <- Conditions1[Conditions1$DISEASE == "INFARTO",]
+is_yes_infarto <- is_yes_infarto$entity_id
+
+metadata_SCD_2024$Heart_attack <- c("No")
+metadata_SCD_2024$Heart_attack[metadata_SCD_2024$entity_id %in% is_yes_infarto] <- "Yes"
+
+
+## ANGINA
+
+is_yes_angina <- Conditions1[Conditions1$DISEASE == "ANGINA",]
+is_yes_angina <- is_yes_angina$entity_id
+  
+metadata_SCD_2024$Angina <- c("No")
+metadata_SCD_2024$Angina[metadata_SCD_2024$entity_id %in% is_yes_angina] <- "Yes"  
+
+
+table(metadata_SCD_2024$Hypercholesterolemia)
+
+
+
+## Cardiobascular_disease
+metadata_SCD_2024$Cardiobascular_disease <- c("No")
+metadata_SCD_2024$Cardiobascular_disease[metadata_SCD_2024$HTA == "Yes" | metadata_SCD_2024$Hypercholesterolemia == "Yes" | metadata_SCD_2024$Stroke == "Yes" | metadata_SCD_2024$Heart_attack == "Yes" | metadata_SCD_2024$Angina == "Yes" ] <- "Yes"  
+
+
+table(metadata_SCD_2024$Cardiobascular_disease)
+
+
+```
+## digestive diseases: - Conditions1
+
+
+"HELICOBACTER",
+"CROHN",
+"COLITIS",
+"POLIPOS / Adenoma"
+
+Conditions1
+
+```{r}
+
+#recodificar
+
+# HELICOBACTER
+is_yes_helico <- Conditions1[Conditions1$DISEASE == "HELICOBACTER",]
+is_yes_helico <- is_yes_helico$entity_id
+
+metadata_SCD_2024$Helicobacter <- c("No")
+metadata_SCD_2024$Helicobacter[metadata_SCD_2024$entity_id %in% is_yes_helico] <- "Yes"   
+
+
+
+
+# CROHN
+is_yes_crohn <- Conditions1[Conditions1$DISEASE == "CROHN",]
+is_yes_crohn <- is_yes_crohn$entity_id
+
+metadata_SCD_2024$Chron <- c("No")
+metadata_SCD_2024$Chron[metadata_SCD_2024$entity_id %in% is_yes_crohn] <- "Yes" 
+
+
+# COLITIS
+is_yes_colitis <- Conditions1[Conditions1$DISEASE == "COLITIS",]
+is_yes_colitis <- is_yes_colitis$entity_id
+
+metadata_SCD_2024$Colitis <- c("No")
+metadata_SCD_2024$Colitis[metadata_SCD_2024$entity_id %in% is_yes_colitis] <- "Yes" 
+
+
+# POLIPOS == adenoma_polyp
+## definit anteriorment
+
+
+
+# colorectal cancer = 
+# CRC
+## C18          C19-21 
+## CRIBADO_HECES_RESULTADO - 25="Càncer"
+
+table(Conditions1$TIPO)
+Conditions1[Conditions1$TIPO == "C19-21",]
+
+id_crc <- Questionari1[Questionari1$CRIBADO_HECES_RESULTADO == 25 ,]
+id_crc <- id_crc$entity_id
+
+id_crc_2  <- Conditions1[Conditions1$TIPO == "C18" | Conditions1$TIPO == "C19-21" | Conditions1$TIPO3 == "C18" | Conditions1$TIPO3 == "C19-21",]
+id_crc_2  <- id_crc_2$entity_id
+
+id_crc <- c(id_crc, id_crc_2)  
+  
+
+metadata_SCD_2024$CRC <- c("No")
+metadata_SCD_2024$CRC[metadata_SCD_2024$entity_id %in% id_crc] <- "Yes" 
+table(metadata_SCD_2024$CRC)
+# No  Yes 
+#1296    4 
+   
+
+  
+
+## Digestive_disease (merge all)
+metadata_SCD_2024$Digestive_disease <- c(NA)
+metadata_SCD_2024$Digestive_disease[metadata_SCD_2024$Helicobacter == "Yes" | metadata_SCD_2024$Chron == "Yes" | metadata_SCD_2024$Colitis == "Yes" | metadata_SCD_2024$adenoma_polyp == "Yes" | metadata_SCD_2024$CRC == "Yes" ] <- "Yes"  
+
+
+table(metadata_SCD_2024$Digestive_disease)
+
+
+
+```
+
+
+## Women related health
+
+Age at menarche (among women), 
+Age at menopause (among women), 
+Breast_disease (Fibroadenoma, Breast_cyst Other Breast cancer ) 
+
+Oral contraceptive use, 
+Hormone replacement therapy (HRT) use
+
+
+
+```{r}
+# Age at menarche (among women),  - Questionari1
+metadata_SCD_2024$Age_st_menarche <- Questionari1$age_at_menarche  
+metadata_SCD_2024$Age_st_menarche[metadata_SCD_2024$Age_st_menarche == "NULL"] <- NA 
+metadata_SCD_2024$Age_st_menarche <- as.numeric(metadata_SCD_2024$Age_st_menarche)
+
+
+
+# Age at menopause (among women),  - Questionari1
+metadata_SCD_2024$Age_st_menopause <- Questionari1$age_at_menopause  
+metadata_SCD_2024$Age_st_menopause[metadata_SCD_2024$Age_st_menopause == "NULL"] <- NA 
+metadata_SCD_2024$Age_st_menopause <- as.numeric(metadata_SCD_2024$Age_st_menopause)
+
+```
+
+
+```{r}
+# breast_diseases
+metadata_SCD_2024$Mammography <- Questionari1$CRIBADO_MAMOGRAFIA
+metadata_SCD_2024$Mammography[metadata_SCD_2024$Mammography == "NULL"] <- NA 
+table(metadata_SCD_2024$Mammography, metadata_SCD_2024$Sex)
+
+
+
+## Questionari1 ----- CRIBADO_MAMOGRAFIA_RESULTADO - 1="Normal",2="Anormal",20="Anormal NS/NC",21="Fibroadenoma",22="Quist",23="Papil·loma intraducta",24="Càncer",25="Altres",0="NS/NC"
+
+## Conditions1 ------  DISEASE: CANCER
+
+# "1=Home;2=Dona;
+table(Questionari1$CRIBADO_MAMOGRAFIA, Questionari1$SEXO)
+
+table(Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO)
+ #   0    1   21   22   24   25 NULL 
+ #   9  529   15   16    3   10  718
+
+## recodificació
+Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO[Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO == "NULL"] <- NA 
+Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO[Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO == "0"] <- NA 
+Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO[Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO == "1"] <- "Normal" 
+Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO[Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO == "21"] <- "Fibroadenoma" 
+Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO[Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO == "22"] <- "Breast_cyst" 
+Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO[Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO == "24"] <- "Breast_cancer" 
+Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO[Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO == "25"] <- "Other" 
+
+
+## normal_breast
+is_yes_normal <- Questionari1[Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO == "Normal",]
+is_yes_normal <- is_yes_normal$entity_id
+
+metadata_SCD_2024$normal_breast <- c(NA)
+metadata_SCD_2024$normal_breast[metadata_SCD_2024$entity_id %in% is_yes_normal] <- "Yes"   
+
+
+
+
+## Fibroadenoma
+is_yes_fibro <- Questionari1[Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO == "Fibroadenoma",]
+is_yes_fibro <- is_yes_fibro$entity_id
+
+metadata_SCD_2024$Fibroadenoma <- c(NA)
+metadata_SCD_2024$Fibroadenoma[metadata_SCD_2024$entity_id %in% is_yes_fibro] <- "Yes"   
+
+
+## Breast_cyst
+is_yes_cyst <- Questionari1[Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO == "Breast_cyst",]
+is_yes_cyst <- is_yes_cyst$entity_id
+
+metadata_SCD_2024$Breast_cyst <- c(NA)
+metadata_SCD_2024$Breast_cyst[metadata_SCD_2024$entity_id %in% is_yes_cyst] <- "Yes" 
+
+
+## Breast_other_desease
+is_yes_other <- Questionari1[Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO == "Other",]
+is_yes_other <- is_yes_other$entity_id
+
+metadata_SCD_2024$Breast_other <- c(NA)
+metadata_SCD_2024$Breast_other[metadata_SCD_2024$entity_id %in% is_yes_other] <- "Yes" 
+
+
+
+## Breast_cancer C50 174X
+## C50       
+table(Conditions1$TIPO3)
+Conditions1[Conditions1$TIPO3 == "C50",]
+
+
+
+is_yes_BC <- Questionari1[Questionari1$CRIBADO_MAMOGRAFIA_RESULTADO == "Breast_cancer",]
+is_yes_BC <- is_yes_BC$entity_id
+
+
+id_bc_2  <- Conditions1[Conditions1$TIPO == "C50" | Conditions1$TIPO3 == "C50" ,]
+id_bc_2  <- id_bc_2$entity_id
+
+
+table(Conditions1$TIPO)
+id_bc <- c(is_yes_BC, id_bc_2)  
+
+
+metadata_SCD_2024$BC <- c("No")
+metadata_SCD_2024$BC[metadata_SCD_2024$entity_id %in% id_bc] <- "Yes" 
+table(metadata_SCD_2024$BC)
+
+
+
+
+
+## Breast_disease (merge all)
+metadata_SCD_2024$Breast_disease <- c(NA)
+metadata_SCD_2024$Breast_disease[metadata_SCD_2024$Fibroadenoma == "Yes" | metadata_SCD_2024$Breast_cyst == "Yes" | metadata_SCD_2024$Breast_other == "Yes" | metadata_SCD_2024$BC == "Yes"] <- "Yes"  
+
+
+table(metadata_SCD_2024$Breast_disease)
+
+
+
+
+```
+
+```{r}
+# Oral contraceptive use, - us d'anticonceptius (dones)
+# Questionari1 - OC_USE
+# 1= si, 0 = no
+metadata_SCD_2024$Oral_contraceptive <- Questionari1$oc_use
+
+metadata_SCD_2024$Oral_contraceptive[metadata_SCD_2024$Oral_contraceptive == "NULL"] <- NA
+metadata_SCD_2024$Oral_contraceptive[metadata_SCD_2024$Oral_contraceptive == "0"] <- "No"
+metadata_SCD_2024$Oral_contraceptive[metadata_SCD_2024$Oral_contraceptive == "1"] <- "Yes"
+
+```
+
+
+
+```{r}
+# Hormone replacement therapy (HRT) use
+# Questionari1 - HRT_USE
+# 1= si, 0 = no
+metadata_SCD_2024$Hormone_replacement_therapy <- Questionari1$hrt_use
+
+metadata_SCD_2024$Hormone_replacement_therapy[metadata_SCD_2024$Hormone_replacement_therapy == "NULL"] <- NA
+metadata_SCD_2024$Hormone_replacement_therapy[metadata_SCD_2024$Hormone_replacement_therapy == "0"] <- "No"
+metadata_SCD_2024$Hormone_replacement_therapy[metadata_SCD_2024$Hormone_replacement_therapy == "1"] <- "Yes"
+
+
+table(metadata_SCD_2024$Hormone_replacement_therapy)
+```
+
+
+## Men related health
+
+Prostate cancer
+
+```{r}
+#Prostate cancer
+
+## C61     
+table(Conditions1$TIPO3)
+
+## 1="Normal",2="Anormal",0="NS/NC"
+# is_yes_PC <- Questionari1[Questionari1$CRIBADO_PSA_RESULTADO == "2",]
+# is_yes_PC <- is_yes_PC$entity_id
+
+
+id_pc  <- Conditions1[Conditions1$TIPO == "C61",]
+id_pc  <- id_pc$entity_id
+
+id_pc2  <- Conditions1[Conditions1$TIPO3 == "C61",]
+id_pc2  <- id_pc2$entity_id
+
+id_pc <- c(id_pc, id_pc2)  
+
+
+metadata_SCD_2024$PC <- c(NA)
+metadata_SCD_2024$PC[metadata_SCD_2024$entity_id %in% id_pc] <- "Yes" 
+table(metadata_SCD_2024$PC)
+
+
+```
+
+## autoimmune diseases
+
+Crohn (Malaltia de Crohn)
+Colitis (Colitis ulcerosa, també pot ser autoimmunitària)
+Psoriasis
+Artritis (específicament l'Artritis Reumatoide)
+Lupus (Lupus eritematós sistèmic)
+
+
+```{r}
+#recodificar
+
+# Crohn -no
+
+
+# COLITIS
+# is_yes_colitis <- Conditions1[Conditions1$DISEASE == "COLITIS",]
+# is_yes_colitis <- is_yes_colitis$entity_id
+# 
+# metadata_SCD_2024$Colitis <- c("No")
+# metadata_SCD_2024$Colitis[metadata_SCD_2024$entity_id %in% is_yes_colitis] <- "Yes" 
+
+
+# Psoriasis
+is_yes_pso <- Conditions1[Conditions1$DISEASE == "PSORIASIS",]
+is_yes_pso <- is_yes_pso$entity_id
+
+metadata_SCD_2024$Psoriasis <- c("No")
+metadata_SCD_2024$Psoriasis[metadata_SCD_2024$entity_id %in% is_yes_pso] <- "Yes" 
+
+
+# arthritis
+is_yes_arthritis <- Conditions1[Conditions1$DISEASE == "ARTRITIS",]
+is_yes_arthritis <- is_yes_arthritis$entity_id
+
+metadata_SCD_2024$Arthritis <- c("No")
+metadata_SCD_2024$Arthritis[metadata_SCD_2024$entity_id %in% is_yes_arthritis] <- "Yes" 
+
+
+
+# Lupus - cap
+
+
+## autoimmune diseases (merge all)
+metadata_SCD_2024$Autoimmune_diseases <- c(NA)
+metadata_SCD_2024$Autoimmune_diseases[metadata_SCD_2024$Psoriasis == "Yes" | metadata_SCD_2024$Arthritis == "Yes"  ] <- "Yes"  
+
+
+table(metadata_SCD_2024$Autoimmune_diseases)
+
+
+```
+
+
+
+## respiratory diseases
+
+Rinitis (RINITIS)
+EPOC (Malaltia pulmonar obstructiva crònica)
+Asma (ASMA)
+
+```{r}
+
+# RINITIS
+is_yes_rinitis <- Conditions1[Conditions1$DISEASE == "RINITIS",]
+is_yes_rinitis <- is_yes_rinitis$entity_id
+
+metadata_SCD_2024$Rinitis <- c("No")
+metadata_SCD_2024$Rinitis[metadata_SCD_2024$entity_id %in% is_yes_rinitis] <- "Yes" 
+
+
+# EPOC
+is_yes_epoc <- Conditions1[Conditions1$DISEASE == "EPOC",]
+is_yes_epoc <- is_yes_epoc$entity_id
+
+metadata_SCD_2024$EPOC <- c("No")
+metadata_SCD_2024$EPOC[metadata_SCD_2024$entity_id %in% is_yes_epoc] <- "Yes" 
+
+
+# ASMA
+is_yes_asma <- Conditions1[Conditions1$DISEASE == "ASMA",]
+is_yes_asma <- is_yes_asma$entity_id
+
+metadata_SCD_2024$Asma <- c("No")
+metadata_SCD_2024$Asma[metadata_SCD_2024$entity_id %in% is_yes_asma] <- "Yes" 
+
+
+
+
+## respiratory diseases (merge all)
+metadata_SCD_2024$Respiratory_diseases <- c(NA)
+metadata_SCD_2024$Respiratory_diseases[metadata_SCD_2024$Rinitis == "Yes" | metadata_SCD_2024$EPOC == "Yes"  | metadata_SCD_2024$Asma == "Yes"] <- "Yes"  
+
+
+table(metadata_SCD_2024$Respiratory_diseases)
+```
+
+
+## cancer (yes/no) - ja fet
+
+
+
+
+## SAVE
+
+
+```{r}
+library(openxlsx)
+saveRDS(metadata_SCD_2024,"metadata_SCD_2024_ps.rds")
+write.xlsx(metadata_SCD_2024, "metadata_SCD_2024.xlsx")
+
+
+```
+
+
+
+##################
+# 4 modificació 2
+##################
+
+23/10/2024
+
+  - A) Actualitzar meta basline (bs):
+        afegir medicació
+        smoking i alcohol + specific
+        afegir activitat fisica - [mets_semana]
+        
+  - B) Afegir follow-up
+        calcular dieta_mediterrania
+        afegir columnes idem basline
+        
+  - C) Actualitzar basline segons follow-up (no tots tenen dades follow-up)
+  
+  
+  - D) calcular healthy_score
+  
+  - E) afegir antibiotics. (moment presa mostra - 262 pacients sense questionari introduit)
+  
+    
+## 0 Load data
+
+
+
+```{r}
+metadata_SCD_2024 <- readRDS(paste0(dir_data,"0_metadata_preprocessing/metadata_SCD_2024_ps.rds"))
+
+# l'edat es segons presa mostra femta
+
+```
+
+
+
+```{r}
+
+# BASLINE
+meta_questionari <-read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/questionari_nivell1.csv", sep=";", header = T)  
+meta_questionari$entity_id<-gsub("^=E","E", meta_questionari$entity_id)
+
+meta_questionari <- meta_questionari[match(metadata_SCD_2024$entity_id, meta_questionari$entity_id ),]
+
+
+
+# Aines1_bl
+
+Aines1_bl <-read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/aines_nivell1.csv", sep=";", header = T)  
+Aines1_bl$entity_id<-gsub("^=E","E", Aines1_bl$entity_id)
+table(duplicated(Aines1_bl$entity_id))
+
+Aines1_bl <- Aines1_bl[Aines1_bl$entity_id %in% metadata_SCD_2024$entity_id,]
+table(duplicated(Aines1_bl$entity_id))
+table(Aines1_bl$PA)
+
+Aines1_bl[Aines1_bl$entity_id == "E00251427219821",]
+
+```
+
+
+
+```{r}
+
+# Medication1_bl
+
+
+Medication1_bl <-read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/medication_nivell1.csv", sep=";", header = T)  
+Medication1_bl$entity_id<-gsub("^=E","E", Medication1_bl$entity_id)
+
+Medication1_bl <- Medication1_bl[Medication1_bl$entity_id %in% metadata_SCD_2024$entity_id,]
+
+
+
+
+Medication1_bl[Medication1_bl$TIPO == "J01CR;AUGMENTINE",]
+```
+
+
+
+
+
+
+
+
+
+## A) Actualitzar meta basline (bs):
+        afegir medicació
+        smoking i alcohol + specific (necesari per calcular healthy score)
+        afegir activitat fisica - [mets_semana]
+
+
+
+### Medication
+
+```{r}
+
+# AINES
+
+# Ús d'AINEs:
+  # No pren AINEs: +0
+  # Ús ocasional d'AINEs: +1 (menys d'una vegada per setmana)
+  # Ús freqüent d'AINEs: +2 (una vegada per setmana o més)
+
+
+# FRECUENCIA= 
+  # "1=Menys d'un cop al mes;
+  # 2=Un cop al mes o més però menys d'un cop a la setmana;
+  # 3=Més d'un cop a la setmana però menys d'un cop al dia;
+  # 4=Una cop al dia;
+  # 5=Més d'un cop al dia;
+  # 0=No ho sap/No contesta"
+
+table(duplicated(Aines1_bl$entity_id))
+# FALSE  TRUE 
+#   976   282 
+
+Aines1_bl[duplicated(Aines1_bl$entity_id),]
+
+
+table(Aines1_bl$PA)
+
+
+# Variable AINES YEs
+Aines1_bl$AINES_bl <- c("Yes")
+
+# AINES_bl_frq
+## FRECUENCIA occasional <1 setmana (1:2) / frequent >1 setmana (3:5).
+## la guardo com esta, a dividir a salut
+
+Aines1_bl$AINES_bl_frq <- Aines1_bl$FRECUENCIA
+
+# hi ha pacients que prenen mes d'un aines, ens quedem amb major frequencia
+aines_max <- Aines1_bl %>%
+  group_by(entity_id) %>%
+  slice(which.max(FRECUENCIA)) %>%
+  ungroup()
+
+
+table(duplicated(aines_max$entity_id)) # ok
+
+# guardo principi actiu
+aines_max$AINES_bl_pa <- aines_max$PA
+
+
+aines_max <- aines_max[,c(1, 10:12)]
+aines_max
+
+
+# canviar noms
+aines_max$AINES_bl_frq[aines_max$AINES_bl_frq == "0"] <- NA
+
+#no aplicat:
+# aines_max$AINES_bl_frq[aines_max$AINES_bl_frq == "1"] <- "<1/month"
+# aines_max$AINES_bl_frq[aines_max$AINES_bl_frq == "2"] <- ">1/month : <1/week"
+# aines_max$AINES_bl_frq[aines_max$AINES_bl_frq == "3"] <- ">1/week : <1/day"
+# aines_max$AINES_bl_frq[aines_max$AINES_bl_frq == "4"] <- "1/day"
+# aines_max$AINES_bl_frq[aines_max$AINES_bl_frq == "5"] <- ">1/day"
+table(aines_max$AINES_bl_frq)
+table(is.na(aines_max$AINES_bl_frq)) #15
+```
+
+
+```{r}
+# Medicacio
+
+# FRECUENCIA , 
+    # "1=Dia;
+    # 2=Setmana;
+    # 3=Mes;
+    # 0=No ho sap/No contesta"
+
+# all_name descripció de l'ATC (principi actiu)  -> a modificar per unir segons tipus
+
+# medi_bl_altfrq nova variable: freq = 1 (diaria) > 1 cop /setmana -> yes
+
+
+# Variable Med YEs
+Medication1_bl$Med_bl <- c("Yes")
+
+
+# Med_bl_frq
+## FRECUENCIA occasional <1 setmana (2:3) / frequent >1 setmana (1).
+## la guardo com esta, a dividir a salut
+table(duplicated(Medication1_bl$entity_id))
+# FALSE  TRUE 
+#   456   339
+Medication1_bl$Med_bl_frq <- Medication1_bl$UNIDADES
+
+# hi ha pacients que prenen mes d'un aines, ens quedem amb major frequencia
+table(Medication1_bl$Med_bl_frq)
+table(is.na(Medication1_bl$Med_bl_frq))
+
+
+Medication1_bl$Med_bl_frq[Medication1_bl$Med_bl_frq == "NULL"] <- "4" # despres transformar a NA
+
+med_max <- Medication1_bl %>%
+  group_by(entity_id) %>%
+   slice(which.min(Med_bl_frq)) %>%  # Troba el mínim
+  ungroup()
+
+
+
+table(duplicated(med_max$entity_id)) # ok
+
+# guardo principi actiu
+med_max$Med_bl_pa <- med_max$all_name
+
+
+med_max <- med_max[,c(1, 15:17)]
+med_max
+
+
+# canviar noms
+med_max$Med_bl_frq[med_max$Med_bl_frq == "4"] <- NA
+med_max$Med_bl_pa[med_max$Med_bl_pa == "NULL"] <- NA
+
+#no aplicat:
+# med_max$Med_bl_frq[med_max$Med_bl_frq == "1"] <- "diary"
+# med_max$Med_bl_frq[med_max$Med_bl_frq == "2"] <- "weekly"
+# med_max$Med_bl_frq[med_max$Med_bl_frq == "3"] <- "monthly"
+
+med_max
+```
+
+```{r}
+# merge a metadata
+table(aines_max$entity_id %in% metadata_SCD_2024$entity_id)
+
+
+library(dplyr)
+
+merged_data <- left_join(metadata_SCD_2024, aines_max, by = "entity_id")
+merged_data <- left_join(merged_data, med_max, by = "entity_id")
+```
+
+
+
+### smoking
+
+```{r}
+
+meta_questionari[,c(1,275:285)]
+
+
+meta_questionari[meta_questionari$entity_id == "E00251529089921",]
+table(meta_questionari$smoking_habit)
+
+# variables interes
+# smoking_habit 1=fumador,2=exfumador,3=no fumador SI
+# smoking_time_smoker - years NO
+# smoking_time_exsmoker - years NO
+# smoking_time (tan fumadors com exfumadors) - years <- SI
+# smoking_cesation_time Anys que fa que ha deixat de fumar SI
+# smoking_packs_year SI
+
+smoking_bl <- meta_questionari[,c(1,277, 280:282)]
+
+colnames(smoking_bl) <- c("entity_id"        ,     "smoking_habit_bl"     ,    "smoking_time_bl" ,  "smoking_cesation_time_bl" ,"smoking_packs_year_bl"   )
+
+
+smoking_bl$smoking_habit_bl[smoking_bl$smoking_habit_bl == "1"] <- "smoker"
+smoking_bl$smoking_habit_bl[smoking_bl$smoking_habit_bl == "2"] <- "ex-smoker"
+smoking_bl$smoking_habit_bl[smoking_bl$smoking_habit_bl == "3"] <- "non smoker"
+
+table(smoking_bl$smoking_habit_bl)
+
+smoking_bl[smoking_bl == "NULL"] <- NA
+
+
+
+
+```
+
+```{r}
+table(smoking_bl$entity_id %in% merged_data$entity_id)
+#merge 
+merged_data <- left_join(merged_data, smoking_bl, by = "entity_id")
+
+merged_data$Smoking_status <- NULL
+```
+
+
+### alcohol
+
+
+Categories WHO
+	          Home	    Dona
+Abstemi	    0	        0
+Nivell I	  >0-40g	>0-20g
+Nivell II	  >40-60g	>20-40g
+Nivell III	>60g    	>40g
+
+
+Categories EPIC (Alcohol intake and the risk of coronary heart disease in the Spanish EPIC cohort study.):
+	-no bevedor
+  -antic bevedor 
+  -consum baix 0-5 g/dia
+	-consum moderat 5-30 g/dia
+	-consum elevat 30-90 g/dia
+	-consum molt elevat >90g/dia
+
+ubes_who:Factors: 0= Abstemi, 1= Nivell I, 2= Nivell II, 3= Nivell III
+ubes_epic:
+Factors: 0= no bevedor, 1= antic bevedor, 2= comsum baix 0-5g/dia, 3= consum moderat 5-30g/dia, 4= consum elevat 30-90d/dia, 5= consum molt elevat >90g/dia
+
+```{r}
+colnames(meta_questionari)
+meta_questionari[,c(1,263)]
+
+# ubes_who
+# ubes_epic <-ens quedem amb aquesta
+
+#Factors: 
+  # 0= no bevedor, 
+  # 1= antic bevedor, 
+  # 2= comsum baix 0-5g/dia, 
+  # 3= consum moderat 5-30g/dia, 
+  # 4= consum elevat 30-90d/dia, 
+  # 5= consum molt elevat >90g/dia
+
+
+alcohol_bl <- meta_questionari[,c(1,263)]
+
+colnames(alcohol_bl) <- c("entity_id"        ,     "alcohol_epic_habit_bl"       )
+
+table(alcohol_bl$alcohol_epic_habit_bl)
+
+alcohol_bl$alcohol_epic_habit_bl[alcohol_bl$alcohol_epic_habit_bl == "0"] <- "Non-drinker"
+alcohol_bl$alcohol_epic_habit_bl[alcohol_bl$alcohol_epic_habit_bl == "1"] <- "former"
+alcohol_bl$alcohol_epic_habit_bl[alcohol_bl$alcohol_epic_habit_bl == "2"] <- "Low consumer (0-5 g/day)"
+alcohol_bl$alcohol_epic_habit_bl[alcohol_bl$alcohol_epic_habit_bl == "3"] <- "Moderate consumer (5-30 g/day)"
+alcohol_bl$alcohol_epic_habit_bl[alcohol_bl$alcohol_epic_habit_bl == "4"] <- "High consumer (30-90 g/day)"
+alcohol_bl$alcohol_epic_habit_bl[alcohol_bl$alcohol_epic_habit_bl == "5"] <- "Very high consumer (>90 g/day)"
+
+table(alcohol_bl$alcohol_epic_habit_bl)
+
+alcohol_bl[alcohol_bl == "NULL"] <- NA
+
+
+
+
+```
+
+
+```{r}
+table(alcohol_bl$entity_id %in% merged_data$entity_id)
+#merge 
+merged_data <- left_join(merged_data, alcohol_bl, by = "entity_id")
+
+merged_data$Alcohol_consumption <- NULL
+
+
+```
+
+### activitat fisica
+
+
+
+```{r}
+# [254] "mets_libre"                                             
+# [255] "mets_laboral"                                           
+# [256] "mets_trayecto"                                          
+# [257] "mets_casa"                                              
+# [258] "mets_semana"      
+
+# Physical activity	mets_semana	METS_SEMANA	Mets setmanals totals
+
+
+# ] mets_semana - 
+# inactive (<3.75 MET-h/week),  +2
+# low volume (3.75–7.49 MET-h/week),  +1
+# moderate volume (7.50~16.49 MET-h/week),  +0
+# high volume (16.50~25.49 MET-h/week) +0
+# very high volume (≥25.50 MET-h/week) +0
+colnames(meta_questionari)
+
+
+physical_activity_mets_bl <- meta_questionari[,c(1,258)]
+physical_activity_mets_bl[physical_activity_mets_bl == "NULL"] <- NA
+physical_activity_mets_bl$mets_semana <- as.numeric(physical_activity_mets_bl$mets_semana)
+
+
+colnames(physical_activity_mets_bl) <- c("entity_id"        ,     "phyA_mets_week_bl" )
+
+```
+
+
+```{r}
+table(physical_activity_mets_bl$entity_id %in% merged_data$entity_id)
+#merge 
+merged_data <- left_join(merged_data, physical_activity_mets_bl, by = "entity_id")
+
+
+summary(merged_data$phyA_mets_week_bl)
+merged_data[merged_data$phyA_mets_week_bl > 200,]
+```
+
+
+
+### save
+
+```{r}
+library(openxlsx)
+saveRDS(merged_data,"metadata_bl_2014_2017.rds")
+
+```
+
+
+## B) Afegir follow-up
+        
+        calcular dieta_mediterrania
+        afegir columnes idem baslineB)
+
+
+### load data
+
+```{r}
+
+# FOLLOW up
+
+follow_questionari <- read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/fu/fu_questionari_nivell1.csv", sep=";", header = T)
+follow_questionari$entity_id<-gsub("^=E","E", follow_questionari$entity_id)
+follow_questionari <- follow_questionari[ follow_questionari$entity_id %in% metadata_SCD_2024$entity_id,  ,]
+follow_questionari
+
+
+
+conditions_follow <- read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/fu/fu_conditions_nivell1.csv", sep=";", header = T)  
+conditions_follow$entity_id <-gsub("^=E","E", conditions_follow$entity_id)
+conditions_follow <- conditions_follow[ conditions_follow$entity_id %in% metadata_SCD_2024$entity_id,  ,]
+conditions_follow
+
+table(duplicated(conditions_follow$entity_id))
+```
+
+
+
+
+
+### Exposome_urbanization
+
+```{r}
+
+# dades ja actualitzades de    dades2024<- read.table("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/data/Ids_GCATMicrobioma_BGI_Proquinorte_sexe_edat_municipi_1300_label.csv", sep = ",", header = TRUE)
+
+```
+
+### Mediterranean Diet Adherence - Questionari1
+
+
+predimed_cat
+Mediterranean Diet Adherence
+(PrediMed Score)
+
+
+"1=low [0-5), 2=medium [5-9), 3=high" [9-Inf)
+
+```{r}
+# calcular PREDIMED SCORE
+# CATEGORIES: 	
+# Baixa adherència: ≤2 punts
+# Adherència intermèdia: 3-5punts
+# Alta adherència: ≥6 punts
+
+
+
+```
+
+  1=Mai o gairebé mai; 
+  # 2=1 a 3 cops al mes; 
+  # 3=1 cop a la setmana; 
+  # 4=2 a 4 cops a la setmana; 
+  # 5=5 a 6 cops a la setmana; -------- 0
+  # 6= 1 cop al dia; 
+  # 7= 2 a 3 cops al dia; 
+  # 8=4 a 6 cops al dia; 
+  # 9=Més de 6 cops al dia ----------1
+  
+  
+  ################### estic per aqui a modificar la numeracio per fer un sumatori. dividir les vegades per dia i sumar tot despres. si es = o > a 1 = 1
+  
+
+
+  
+```{r}
+# Table 1 Dietary items included in the short questionnaire 	
+# Yes
+# 1. Olive oil (≥1 spoon/day) 						+1
+# 2. Fruit (≥1 serving/day)						+1	
+# 3. Vegetables or salad (≥1 serving/day)					+1
+# 4. Fruit (≥1 serving/day) and vegetables (≥1 serving/day)a 		+1
+# 5. Legumes (≥2 servings/week) 						+1
+# 6. Fish (≥3 servings/week) 						+1
+# 7. Wine (≥1 glass/day) 							+1
+# 8. Meat (<1 serving/day)						+1
+# 9. [White bread (<1/day) and rice (<1/week)] or 			+1
+# whole-grain bread (>5/week)b
+```
+
+#### 1 aceite_grasa_score
+
+```{r}
+# 14 PUNTS:
+# 1 predimed.v1$aceite_grasa_score:+  CONSUMO_GRASA_ACEITE_OLIVA or CONSUMO_GRASA_ACEITE_OLIVA_VIRGEN >=4 cops/dia - . Olive oil (≥1 spoon/day) 						+1
+
+oil_score <- follow_questionari[,c(1,208:209 )]
+
+oil_score[oil_score == "NULL"] <- NA
+
+
+
+oil_score$oil_score <- ifelse(oil_score$CONSUMO_GRASA_ACEITE_OLIVA >= 6 | oil_score$CONSUMO_GRASA_ACEITE_OLIVA_VIRGEN >= 6, 1, 0)
+
+oil_score <- oil_score[,c(1,4)]
+```
+
+#### 2 aceite_oliva_score
+
+```{r}
+# 2 predimed.v1$aceite_oliva_score: NA no info
+```
+
+
+#### 3 verduras_score
+
+```{r}
+# 3 predimed.v1$verduras_score: 1 = 20 + racions / dia (1 racio 200g)
+# 3. Vegetables or salad (≥1 serving/day)					+1
+
+
+# CONSUMO_VERDURAS_ACELGAS 164
+# CONSUMO_VERDURAS_COL
+# CONSUMO_VERDURAS_LECHUGA
+# CONSUMO_VERDURAS_TOMATE
+# CONSUMO_VERDURAS_ZANAHORIA
+# CONSUMO_VERDURAS_JUDIAS
+# CONSUMO_VERDURAS_BERENJENA
+# CONSUMO_VERDURAS_PIMIENTO
+# CONSUMO_VERDURAS_ESPARRAGOS
+# CONSUMO_VERDURAS_GAZPACHO
+# CONSUMO_VERDURAS_OTRAS
+# CONSUMO_VERDURAS_CEBOLLA
+# CONSUMO_VERDURAS_AJO
+# CONSUMO_VERDURAS_PEREJIL
+# CONSUMO_VERDURAS_PATATAS_FRITAS_COMERCIALES
+# CONSUMO_VERDURAS_PATATAS_FRITAS_CASERAS
+# CONSUMO_VERDURAS_PATATAS_ASADAS
+# CONSUMO_VERDURAS_SETAS-----181
+
+
+
+vegetable_score <- follow_questionari[,c(1,164:181 )]
+
+vegetable_score[vegetable_score == "NULL"] <- NA
+
+
+
+
+
+# 1=Mai o gairebé mai; 
+  # 2=1 a 3 cops al mes; 2/30 dies = 0.07
+  # 3=1 cop a la setmana;  1/7 = 0.14
+  # 4=2 a 4 cops a la setmana; 3/7 =  0.43
+  # 5=5 a 6 cops a la setmana; 5.5/7 = 0.79 -------- 0
+  # 6= 1 cop al dia; 1
+  # 7= 2 a 3 cops al dia; 
+  # 8=4 a 6 cops al dia; 
+  # 9=Més de 6 cops al dia ----------1
+
+# recodificació per tenir racions /dia
+
+
+
+colnames(vegetable_score)
+library(forcats)
+for(i in 2:19) { vegetable_score[[i]] <- fct_recode(vegetable_score[[i]],
+                                    "0"  = "1", 
+                                    "0.07"  = "2", 
+                                    "0.14"  = "3", 
+                                    "0.43"  = "4", 
+                                    "0.79"  = "5", 
+                                    "1"  = "6", 
+                                    "2.5"  = "7", 
+                                    "5"  = "8", 
+                                    "6"  = "9")
+}
+
+
+for(i in 2:19) {  vegetable_score[[i]] <- as.character(vegetable_score[[i]])}
+for(i in 2:19) {  vegetable_score[[i]] <- as.numeric(vegetable_score[[i]])}
+
+
+vegetable_score$vegetable_rations <- rowSums(vegetable_score[ , 2:19], na.rm = TRUE)
+
+
+vegetable_score$vegetable_score <- ifelse(vegetable_score$vegetable_rations >= 2, 1, 0)
+
+table(vegetable_score$vegetable_score)
+# 0    1 
+# 223 1076 
+
+vegetable_score <- vegetable_score[,c(1,21)]
+```
+
+
+#### 4 fruta_score
+
+```{r}
+# FRUITA
+# 4 predimed.v1$fruta_score: pels valors 1, 2 de PREDIMED_FRUTA s'assignen els punts 1, 0 respectivament
+
+# >= 3 racions/ dia = 1
+
+colnames(follow_questionari)
+
+fruit_score <- follow_questionari[,c(1,182:193 )]
+
+fruit_score[fruit_score == "NULL"] <- NA
+
+# [182] "CONSUMO_FRUTAS_NARANJA"                     
+# [183] "CONSUMO_FRUTAS_PLATANO"                     
+# [184] "CONSUMO_FRUTAS_MANZANA"                     
+# [185] "CONSUMO_FRUTAS_FRESAS"                      
+# [186] "CONSUMO_FRUTAS_CEREZAS"                     
+# [187] "CONSUMO_FRUTAS_MELOCOTON"                   
+# [188] "CONSUMO_FRUTAS_SANDIA"                      
+# [189] "CONSUMO_FRUTAS_MELON"                       
+# [190] "CONSUMO_FRUTAS_KIWI"                        
+# [191] "CONSUMO_FRUTAS_UVAS"                        
+# [192] "CONSUMO_FRUTAS_OLIVAS"                      
+# [193] "CONSUMO_FRUTAS_ALMIBAR"                     
+             
+
+# recodificació per tenir racions /dia
+colnames(fruit_score)
+
+library(forcats)
+for(i in 2:13) { fruit_score[[i]] <- fct_recode(fruit_score[[i]],
+                                    "0"  = "1", 
+                                    "0.07"  = "2", 
+                                    "0.14"  = "3", 
+                                    "0.43"  = "4", 
+                                    "0.79"  = "5", 
+                                    "1"  = "6", 
+                                    "2.5"  = "7", 
+                                    "5"  = "8", 
+                                    "6"  = "9")
+}
+
+
+for(i in 2:13) {  fruit_score[[i]] <- as.character(fruit_score[[i]])}
+for(i in 2:13) {  fruit_score[[i]] <- as.numeric(fruit_score[[i]])}
+
+
+fruit_score$fruit_rations <- rowSums(fruit_score[ , 2:13], na.rm = TRUE)
+
+
+fruit_score$fruit_score <- ifelse(fruit_score$fruit_rations >= 3, 1, 0)
+
+table(fruit_score$fruit_score)
+# 0    1 
+#886 413 
+
+fruit_score <- fruit_score[,c(1,15)]
+
+```
+
+
+#### 5 carne_roja_score
+
+```{r}
+# CARN VERMELLA
+# 5 predimed.v1$carne_roja_score: pels valors 1, 2 de PREDIMED_CARNES_ROJAS s'assignen els punts 0, 1 respectivament
+
+# Racions de carn vermella(hHamburguesa, salsitxa o embotit ) 1 racio = 100-150 g. <1 = 1
+#  Meat (<1 serving/day)	
+
+
+colnames(follow_questionari)
+
+red_score <- follow_questionari[,c(1,145:155 )]
+
+red_score[red_score == "NULL"] <- NA
+
+# [145] "CONSUMO_ROJAS_TERNERA"                      
+# [146] "CONSUMO_ROJAS_CERDO"                        
+# [147] "CONSUMO_ROJAS_CORDERO"                      
+# [148] "CONSUMO_ROJAS_HIGADO"                       
+# [149] "CONSUMO_ROJAS_VISCERAS"                     
+# [150] "CONSUMO_ROJAS_JAMON_SERRANO"                
+# [151] "CONSUMO_ROJAS_JAMON_YORK"                   
+# [152] "CONSUMO_ROJAS_EMBUTIDO"                     
+# [153] "CONSUMO_ROJAS_PATE"                         
+# [154] "CONSUMO_ROJAS_HAMBURGUESA"                  
+# [155] "CONSUMO_ROJAS_BACON"             
+
+# recodificació per tenir racions /dia
+
+library(forcats)
+for(i in 2:12) { red_score[[i]] <- fct_recode(red_score[[i]],
+                                    "0"  = "1", 
+                                    "0.07"  = "2", 
+                                    "0.14"  = "3", 
+                                    "0.43"  = "4", 
+                                    "0.79"  = "5", 
+                                    "1"  = "6", 
+                                    "2.5"  = "7", 
+                                    "5"  = "8", 
+                                    "6"  = "9")
+}
+
+
+for(i in 2:12) {  red_score[[i]] <- as.character(red_score[[i]])}
+for(i in 2:12) {  red_score[[i]] <- as.numeric(red_score[[i]])}
+
+
+red_score$red_rations <- rowSums(red_score[ , 2:12], na.rm = TRUE)
+
+
+red_score$red_score <- ifelse(red_score$red_rations < 1, 1, 0)
+
+table(red_score$red_score)
+# 0    1 
+#711 588 
+
+
+
+```
+
+
+#### 6 mantequilla_score
+
+```{r}
+# MANTEGA
+# 6 predimed.v1$mantequilla_score: pels valors 1, 2 de PREDIMED_MANTEQUILLA s'assignen els punts 0, 1 respectivament
+
+# mantega, margarina o nata. 1 porcio = 12g. <1 = 1
+
+
+colnames(follow_questionari)
+
+butter_score <- follow_questionari[,c(1,131, 215:217 )]
+
+butter_score[butter_score == "NULL"] <- NA
+
+# [132] "CONSUMO_LACTICOS_NATA"  
+# [215] "CONSUMO_GRASA_MARGARINA"                    
+# [216] "CONSUMO_GRASA_MANTEQUILLA"                  
+# [217] "CONSUMO_GRASA_MANTECA"  
+
+
+# recodificació per tenir racions /dia
+
+library(forcats)
+for(i in 2:5) { butter_score[[i]] <- fct_recode(butter_score[[i]],
+                                    "0"  = "1", 
+                                    "0.07"  = "2", 
+                                    "0.14"  = "3", 
+                                    "0.43"  = "4", 
+                                    "0.79"  = "5", 
+                                    "1"  = "6", 
+                                    "2.5"  = "7", 
+                                    "5"  = "8", 
+                                    "6"  = "9")
+}
+
+
+for(i in 2:5) {  butter_score[[i]] <- as.character(butter_score[[i]])}
+for(i in 2:5) {  butter_score[[i]] <- as.numeric(butter_score[[i]])}
+
+
+butter_score$butter_rations <- rowSums(butter_score[ , 2:5], na.rm = TRUE)
+
+
+butter_score$butter_score <- ifelse(butter_score$butter_rations < 1, 1, 0)
+
+table(butter_score$butter_score)
+# 0    1 
+#45 1254 
+
+butter_score <- butter_score[,c(1,7)]
+
+```
+
+
+#### 7 bebidas_carb_score
+
+```{r}
+# CARB DRINKS
+# 7 predimed.v1$bebidas_carb_score: pels valors 1, 2 de PREDIMED_BEBIDAS_CARBONATADAS s'assignen els punts 0, 1 respectivament
+
+# begudas carbonatadas o ensucrades (refrescos, colas, tonicas etc) <1 = +1
+
+colnames(follow_questionari)
+
+carb_drinks_score <- follow_questionari[,c(1,242:243 )]
+
+carb_drinks_score[carb_drinks_score == "NULL"] <- NA
+
+# [242] "CONSUMO_BEBIDAS_AZUCAR"                     
+# [243] "CONSUMO_BEBIDAS_LIGHT"   
+
+
+# recodificació per tenir racions /dia
+
+
+library(forcats)
+for(i in 2:3) { carb_drinks_score[[i]] <- fct_recode(carb_drinks_score[[i]],
+                                    "0"  = "1", 
+                                    "0.07"  = "2", 
+                                    "0.14"  = "3", 
+                                    "0.43"  = "4", 
+                                    "0.79"  = "5", 
+                                    "1"  = "6", 
+                                    "2.5"  = "7", 
+                                    "5"  = "8", 
+                                    "6"  = "9")
+}
+
+
+for(i in 2:3) {  carb_drinks_score[[i]] <- as.character(carb_drinks_score[[i]])}
+for(i in 2:3) {  carb_drinks_score[[i]] <- as.numeric(carb_drinks_score[[i]])}
+
+
+carb_drinks_score$carb_drinks_rations <- rowSums(carb_drinks_score[ , 2:3], na.rm = TRUE)
+
+
+carb_drinks_score$carb_drinks_score <- ifelse(carb_drinks_score$carb_drinks_rations < 1, 1, 0)
+
+table(carb_drinks_score$carb_drinks_score)
+# 0    1 
+# 77 1222 
+
+carb_drinks_score <- carb_drinks_score[,c(1,5)]
+```
+
+
+#### 8 vino_score
+
+
+```{r}
+# VI
+# 8 predimed.v1$vino_score: pels valors 1, 2 de PREDIMED_VINO s'assignen els punts 1, 0 respectivament
+
+# 1 got = 100cc >=1 got/dia = +1
+
+
+colnames(follow_questionari)
+
+wine_score <- follow_questionari[,c(1,250:252 )]
+
+wine_score[wine_score == "NULL"] <- NA
+
+# [250] "CONSUMO_BEBIDAS_VINO_ROSADO"                
+# [251] "CONSUMO_BEBIDAS_VINO_TINTO"                 
+# [252] "CONSUMO_BEBIDAS_VINO_BLANCO"        
+
+
+# recodificació per tenir racions /dia
+colnames(wine_score)
+
+library(forcats)
+for(i in 2:4) { wine_score[[i]] <- fct_recode(wine_score[[i]],
+                                    "0"  = "1", 
+                                    "0.07"  = "2", 
+                                    "0.14"  = "3", 
+                                    "0.43"  = "4", 
+                                    "0.79"  = "5", 
+                                    "1"  = "6", 
+                                    "2.5"  = "7", 
+                                    "5"  = "8", 
+                                    "6"  = "9")
+}
+
+
+for(i in 2:4) {  wine_score[[i]] <- as.character(wine_score[[i]])}
+for(i in 2:4) {  wine_score[[i]] <- as.numeric(wine_score[[i]])}
+
+
+wine_score$wine_rations <- rowSums(wine_score[ , 2:4], na.rm = TRUE)
+
+
+wine_score$wine_score <- ifelse(wine_score$wine_rations >= 1, 1, 0)
+
+table(wine_score$wine_score)
+# 0    1 
+# 1119  180  
+
+wine_score <- wine_score[,c(1,6)]
+
+
+```
+
+
+#### 9 legumbres_score
+
+
+```{r}
+# LEGUMES
+# 9 predimed.v1$legumbres_score: pels valors 1, 2 de PREDIMED_LEGUMBRES s'assignen els punts 1, 0 respectivament
+
+
+#5.
+# 1 racio = 150g en plat.   (≥3 servings/week) 			+1
+
+
+colnames(follow_questionari)
+
+legumes_score <- follow_questionari[,c(1,197:200 )]
+
+legumes_score[legumes_score == "NULL"] <- NA
+
+# [197] "CONSUMO_LEGUMBRES_LENTEJAS"                 
+# [198] "CONSUMO_LEGUMBRES_ALUBIAS"                  
+# [199] "CONSUMO_LEGUMBRES_GARBANZOS"                
+# [200] "CONSUMO_LEGUMBRES_GUISANTES"                
+
+
+# recodificació per tenir racions /week
+colnames(legumes_score)
+
+
+# 1=Mai o gairebé mai; 
+  # 2=1 a 3 cops al mes; 2/4.35  weeks = 0.46
+  # 3=1 cop a la setmana;   = 1
+  # 4=2 a 4 cops a la setmana; 3 
+  # 5=5 a 6 cops a la setmana; 5.5 -------- 0
+  # 6= 1 cop al dia; 7
+  # 7= 2 a 3 cops al dia 2.5*7 = 17.5
+  # 8=4 a 6 cops al dia; 5*7 = 35
+  # 9=Més de 6 cops al dia  6*7  = 42----------1
+
+# recodificació per tenir racions /dia
+
+library(forcats)
+for(i in 2:5) { legumes_score[[i]] <- fct_recode(legumes_score[[i]],
+                                    "0"  = "1", 
+                                    "0.46"  = "2", 
+                                    "1"  = "3", 
+                                    "3"  = "4", 
+                                    "5.5"  = "5", 
+                                    "7"  = "6", 
+                                    "17.5"  = "7", 
+                                    "35"  = "8", 
+                                    "42"  = "9")
+}
+
+
+for(i in 2:5) {  legumes_score[[i]] <- as.character(legumes_score[[i]])}
+for(i in 2:5) {  legumes_score[[i]] <- as.numeric(legumes_score[[i]])}
+
+
+legumes_score$legumes_rations <- rowSums(legumes_score[ , 2:5], na.rm = TRUE)
+
+
+legumes_score$legumes_score <- ifelse(legumes_score$legumes_rations >= 3, 1, 0)
+
+table(legumes_score$legumes_score)
+# 0    1 
+# 913 386 
+
+legumes_score <- legumes_score[,c(1,7)]
+
+
+```
+
+#### 10 pescado_score
+
+```{r}
+# FISH
+# 10 predimed.v1$pescado_score: pels valors 1, 2 de PREDIMED_PESCADO s'assignen els punts 1, 0 respectivament
+
+# fish/week  (≥3 servings/week) 			+1
+
+
+colnames(follow_questionari)
+
+fish_score <- follow_questionari[,c(1,156:163 )]
+
+fish_score[fish_score == "NULL"] <- NA
+
+# [156] "CONSUMO_PESCADO_BLANCO"                     
+# [157] "CONSUMO_PESCADO_AZUL"                       
+# [158] "CONSUMO_PESCADO_SALADO"                     
+# [159] "CONSUMO_PESCADO_MOLUSCOS"                   
+# [160] "CONSUMO_PESCADO_CALAMAR"                    
+# [161] "CONSUMO_PESCADO_CRUSTACEOS"                 
+# [162] "CONSUMO_PESCADO_ENLATADO"                   
+# [163] "CONSUMO_PESCADO_EN_ACEITE"                     
+
+
+# recodificació per tenir racions /week
+colnames(fish_score)
+
+
+library(forcats)
+for(i in 2:9) { fish_score[[i]] <- fct_recode(fish_score[[i]],
+                                    "0"  = "1", 
+                                    "0.46"  = "2", 
+                                    "1"  = "3", 
+                                    "3"  = "4", 
+                                    "5.5"  = "5", 
+                                    "7"  = "6", 
+                                    "17.5"  = "7", 
+                                    "35"  = "8", 
+                                    "42"  = "9")
+}
+
+
+for(i in 2:9) {  fish_score[[i]] <- as.character(fish_score[[i]])}
+for(i in 2:9) {  fish_score[[i]] <- as.numeric(fish_score[[i]])}
+
+
+fish_score$fish_rations <- rowSums(fish_score[ , 2:9], na.rm = TRUE)
+
+
+fish_score$fish_score <- ifelse(fish_score$fish_rations >= 3, 1, 0)
+
+table(fish_score$fish_score)
+# 0    1 
+# 303 996 
+
+fish_score <- fish_score[,c(1,11)]
+
+
+
+
+```
+
+
+#### 11 reposteria_score
+
+
+```{r}
+# BAKERY (non home made)
+# 11 predimed.v1$reposteria_score: pels valors 1, 2 de PREDIMED_REPOSTERIA s'assignen els punts 0, 1 respectivament
+
+# <2 /weel +1
+
+
+colnames(follow_questionari)
+
+bakery_score <- follow_questionari[,c(1,218:230 )]
+
+bakery_score[bakery_score == "NULL"] <- NA
+
+# [218] "CONSUMO_BOLLERIA_GALLETAS"                  
+# [219] "CONSUMO_BOLLERIA_GALLETAS_INTEGRALES"       
+# [220] "CONSUMO_BOLLERIA_GALLETAS_CHOCOLATE"        
+# [221] "CONSUMO_BOLLERIA_REPOSTERIA"                
+# [222] "CONSUMO_BOLLERIA_INDUSTRIAL"                
+# [223] "CONSUMO_BOLLERIA_DONUTS"                    
+# [224] "CONSUMO_BOLLERIA_MAGDALENAS"                
+# [225] "CONSUMO_BOLLERIA_PASTELES"                  
+# [226] "CONSUMO_BOLLERIA_CHURROS"                   
+# [227] "CONSUMO_BOLLERIA_CHOCOLATES"                
+# [228] "CONSUMO_BOLLERIA_CACAO_POLVO"               
+# [229] "CONSUMO_BOLLERIA_TURRON"                    
+# [230] "CONSUMO_BOLLERIA_MANTECADOS"   
+
+# recodificació per tenir racions /week
+colnames(bakery_score)
+
+
+library(forcats)
+for(i in 2:14) { bakery_score[[i]] <- fct_recode(bakery_score[[i]],
+                                    "0"  = "1", 
+                                    "0.46"  = "2", 
+                                    "1"  = "3", 
+                                    "3"  = "4", 
+                                    "5.5"  = "5", 
+                                    "7"  = "6", 
+                                    "17.5"  = "7", 
+                                    "35"  = "8", 
+                                    "42"  = "9")
+}
+
+
+for(i in 2:14) {  bakery_score[[i]] <- as.character(bakery_score[[i]])}
+for(i in 2:14) {  bakery_score[[i]] <- as.numeric(bakery_score[[i]])}
+
+
+bakery_score$bakery_rations <- rowSums(bakery_score[ , 2:14], na.rm = TRUE)
+
+
+bakery_score$bakery_score <- ifelse(bakery_score$bakery_rations < 2, 1, 0)
+
+table(bakery_score$bakery_score)
+# 0    1 
+# 987 312 
+
+bakery_score <- bakery_score[,c(1,16)]
+
+
+```
+
+
+#### 12 frutos_secos_score
+
+
+```{r}
+# dried fruits
+# 12 predimed.v1$frutos_secos_score: pels valors 1, 2 de PREDIMED_FRUTOS_SECOS s'assignen els punts 1, 0 respectivament
+
+# >= 3 / week = +1
+
+
+
+colnames(follow_questionari)
+
+dried_fruits <- follow_questionari[,c(1,194:196 )]
+
+dried_fruits[dried_fruits == "NULL"] <- NA
+
+# [194] "CONSUMO_FRUTAS_DATILES"                     
+# [195] "CONSUMO_FRUTAS_ALMENDRAS"                   
+# [196] "CONSUMO_FRUTAS_NUECES"      
+
+# recodificació per tenir racions /week
+colnames(dried_fruits)
+
+
+library(forcats)
+for(i in 2:4) { dried_fruits[[i]] <- fct_recode(dried_fruits[[i]],
+                                    "0"  = "1", 
+                                    "0.46"  = "2", 
+                                    "1"  = "3", 
+                                    "3"  = "4", 
+                                    "5.5"  = "5", 
+                                    "7"  = "6", 
+                                    "17.5"  = "7", 
+                                    "35"  = "8", 
+                                    "42"  = "9")
+}
+
+
+for(i in 2:4) {  dried_fruits[[i]] <- as.character(dried_fruits[[i]])}
+for(i in 2:4) {  dried_fruits[[i]] <- as.numeric(dried_fruits[[i]])}
+
+
+dried_fruits$dried_fruits_rations <- rowSums(dried_fruits[ , 2:4], na.rm = TRUE)
+
+
+dried_fruits$dried_fruits <- ifelse(dried_fruits$dried_fruits_rations >= 3, 1, 0)
+
+table(dried_fruits$dried_fruits)
+# 0    1 
+# 711 588 
+
+dried_fruits_score <- dried_fruits[,c(1,6)]
+
+```
+
+#### 13 carne_blanca_score
+
+```{r}
+# white_meet
+# 13 predimed.v1$carne_blanca_score: pels valors 1, 2 de PREDIMED_CARNE s'assignen els punts 1, 0 respectivament
+
+# consumeix mes carn blanca que vermella = yes = +1
+
+
+
+colnames(follow_questionari)
+
+white_meet_score <- follow_questionari[,c(1,142:144 )]
+
+white_meet_score[white_meet_score == "NULL"] <- NA
+
+                
+# [142] "CONSUMO_BLANCAS_POLLO_CON_PIEL"             
+# [143] "CONSUMO_BLANCAS_POLLO_SIN_PIEL"             
+# [144] "CONSUMO_BLANCAS_CONEJO"  
+
+
+# recodificació per tenir racions /dia
+colnames(white_meet_score)
+
+library(forcats)
+for(i in 2:4) { white_meet_score[[i]] <- fct_recode(white_meet_score[[i]],
+                                    "0"  = "1", 
+                                    "0.07"  = "2", 
+                                    "0.14"  = "3", 
+                                    "0.43"  = "4", 
+                                    "0.79"  = "5", 
+                                    "1"  = "6", 
+                                    "2.5"  = "7", 
+                                    "5"  = "8", 
+                                    "6"  = "9")
+}
+
+
+for(i in 2:4) {  white_meet_score[[i]] <- as.character(white_meet_score[[i]])}
+for(i in 2:4) {  white_meet_score[[i]] <- as.numeric(white_meet_score[[i]])}
+
+
+white_meet_score$white_meet_rations <- rowSums(white_meet_score[ , 2:4], na.rm = TRUE)
+
+# red_score <- red_score[,c(1,14)]
+
+white_meet_score$white_meet_score <- ifelse(white_meet_score$white_meet_rations > red_score$red_rations, 1, 0)
+
+
+
+table(white_meet_score$white_meet_score)
+# 0    1 
+# 1201   98 
+
+white_meet_score <- white_meet_score[,c(1,6)]
+
+
+```
+
+#### 14 sofrito_score
+
+```{r}
+# stir-fry (slow cook)
+
+# 14 predimed.v1$sofrito_score: pels valors 1, 2 de PREDIMED_VEGETALES s'assignen els punts 1, 0 respectivament
+
+# sofito con tomate, ajo, cebolla o puerro >= 2/week = +1 
+#[235] "CONSUMO_MISCELANIA_TOMATE_FRITO"  
+
+
+colnames(follow_questionari)
+
+sofrito_score <- follow_questionari[,c(1,235)]
+
+sofrito_score[sofrito_score == "NULL"] <- NA
+
+
+# recodificació per tenir racions /week
+colnames(sofrito_score)
+
+
+library(forcats)
+ sofrito_score$CONSUMO_MISCELANIA_TOMATE_FRITO <- fct_recode(sofrito_score$CONSUMO_MISCELANIA_TOMATE_FRITO,
+                                    "0"  = "1", 
+                                    "0.46"  = "2", 
+                                    "1"  = "3", 
+                                    "3"  = "4", 
+                                    "5.5"  = "5", 
+                                    "7"  = "6", 
+                                    "17.5"  = "7", 
+                                    "35"  = "8", 
+                                    "42"  = "9")
+
+
+
+sofrito_score$CONSUMO_MISCELANIA_TOMATE_FRITO <- as.character(sofrito_score$CONSUMO_MISCELANIA_TOMATE_FRITO)
+                                                              
+sofrito_score$CONSUMO_MISCELANIA_TOMATE_FRITO <- as.numeric(sofrito_score$CONSUMO_MISCELANIA_TOMATE_FRITO)
+
+
+sofrito_score$sofrito_rations <- sofrito_score$CONSUMO_MISCELANIA_TOMATE_FRITO
+
+
+sofrito_score$sofrito_score <- ifelse(sofrito_score$sofrito_rations >= 2, 1, 0)
+
+table(sofrito_score$sofrito_score)
+# 0    1 
+# 1151   93 
+
+sofrito_score <- sofrito_score[,c(1,4)]
+```
+
+
+
+#### predimed_cat
+
+```{r}
+# score
+# predimed.v1$predimed_score: aceite_grasa_score + aceite_oliva_score + verduras_score + fruta_score + carne_roja_score + mantequilla_score + bebidas_carb_score + vino_score + legumbres_score + pescado_score + reposteria_score + frutos_secos_score + carne_blanca_score + sofrito_score. Nomes es calcula si hi ha 10 o més valors vàlids.
+
+# predimed.v1$predimed_cat: pels intervals [0-5), [5-9), [9-Inf) de predimed_score s'assignen les categories 1, 2, 3 respectivament
+
+
+red_score <- red_score[,c(1,14)]
+
+table(identical(oil_score$entity_id, vegetable_score$entity_id))
+
+predimed_score <- merge(oil_score, vegetable_score, by = "entity_id")
+predimed_score <- merge(predimed_score, fruit_score, by = "entity_id")
+predimed_score <- merge(predimed_score, red_score, by = "entity_id")
+predimed_score <- merge(predimed_score, butter_score, by = "entity_id")
+predimed_score <- merge(predimed_score, carb_drinks_score, by = "entity_id")
+predimed_score <- merge(predimed_score, wine_score, by = "entity_id")
+predimed_score <- merge(predimed_score, legumes_score, by = "entity_id")
+predimed_score <- merge(predimed_score, fish_score, by = "entity_id")
+predimed_score <- merge(predimed_score, bakery_score, by = "entity_id")
+predimed_score <- merge(predimed_score, dried_fruits_score, by = "entity_id")
+predimed_score <- merge(predimed_score, white_meet_score, by = "entity_id")
+predimed_score <- merge(predimed_score, sofrito_score, by = "entity_id")
+
+
+
+predimed_score$predimed_score <- rowSums(predimed_score[ , 2:14], na.rm = TRUE)
+table(predimed_score$predimed_score)
+
+# predimed.v1$predimed_cat: pels intervals [0-5), [5-9), [9-Inf) de predimed_score s'assignen les categories 1, 2, 3 respectivament
+# "1=low [0-5), 2=medium [5-9), 3=high" [9-Inf)
+
+
+predimed_score <- predimed_score %>%
+  mutate(predimed_cat = case_when(
+    predimed_score >= 0 & predimed_score < 5 ~ "low",
+    predimed_score >= 5 & predimed_score < 9 ~ "medium",
+    predimed_score >= 9 ~ "high",
+    TRUE ~ NA_character_ # Opcional: manejar casos fora de rang
+  ))
+
+table(predimed_score$predimed_cat)
+
+
+predimed_score <- predimed_score[,c(1, 15:16)]
+
+colnames(predimed_score) <- c("entity_id", "predimed_score_fw", "predimed_cat_fw" )
+```
+
+
+```{r}
+
+metadata_fw <- predimed_score
+
+```
+
+
+
+### BMI - Mesures1
+
+1=underweight,2=normal weight,3=overweight,4=obesity
+
+```{r}
+# NO DATA
+
+```
+
+
+### Obesity
+
+
+```{r}
+# NO DATA
+
+```
+
+
+
+### Diabetes
+
+
+```{r}
+metadata_fw$Diabetes_fw <- c(NA)
+  
+
+table(conditions_follow$DISEASE)
+
+#recodificar
+
+is_yes_diabetes <- conditions_follow[conditions_follow$DISEASE == "DIABETES",]
+is_yes_diabetes <- is_yes_diabetes$entity_id
+  
+  
+metadata_fw$Diabetes_fw[metadata_fw$entity_id %in% is_yes_diabetes] <- "Yes"
+table(metadata_fw$Diabetes_fw)
+
+
+# Yes 
+# 14
+
+```
+
+
+### Cardiobascular disease - Conditions1
+
+
+HTA (Hipertensió arterial)
+HIPERCOLESTEROLEMIA (Hipercolesterolèmia)
+ICTUS (Accident cerebrovascular o embòlia)
+INFARTO (Infart de miocardi)
+ANGINA (Angina de pit)
+
+Conditions1
+
+```{r}
+
+
+# HTA - (Hipertensió arterial)
+is_yes_HTA <- conditions_follow[conditions_follow$DISEASE == "HTA",]
+is_yes_HTA <- is_yes_HTA$entity_id
+
+metadata_fw$HTA_fw <- c(NA)
+metadata_fw$HTA_fw[metadata_fw$entity_id %in% is_yes_HTA] <- "Yes"
+
+
+
+# HIPERCOLESTEROLEMIA
+is_yes_hiper <- conditions_follow[conditions_follow$DISEASE == "HIPERCOLESTEROLEMIA",]
+is_yes_hiper <- is_yes_hiper$entity_id
+
+metadata_fw$Hypercholesterolemia_fw <- c(NA)
+metadata_fw$Hypercholesterolemia_fw[metadata_fw$entity_id %in% is_yes_hiper] <- "Yes"
+
+
+
+
+# ICTUS
+is_yes_ICTUS <- conditions_follow[conditions_follow$DISEASE == "ICTUS",]
+is_yes_ICTUS <- is_yes_ICTUS$entity_id
+
+metadata_fw$Stroke_fw <- c(NA)
+metadata_fw$Stroke_fw[metadata_fw$entity_id %in% is_yes_ICTUS] <- "Yes"
+
+
+# INFARTO
+is_yes_infarto <- conditions_follow[conditions_follow$DISEASE == "INFARTO",]
+is_yes_infarto <- is_yes_infarto$entity_id
+
+metadata_fw$Heart_attack_fw <- c(NA)
+metadata_fw$Heart_attack_fw[metadata_fw$entity_id %in% is_yes_infarto] <- "Yes"
+
+
+## ANGINA
+
+is_yes_angina <- conditions_follow[conditions_follow$DISEASE == "ANGINA",]
+is_yes_angina <- is_yes_angina$entity_id
+  
+metadata_fw$Angina_fw<- c(NA)
+metadata_fw$Angina_fw[metadata_fw$entity_id %in% is_yes_angina] <- "Yes"  
+
+
+table(metadata_fw$Hypercholesterolemia_fw)
+
+
+
+## Cardiobascular_disease
+metadata_fw$Cardiobascular_disease_fw <- c(NA)
+metadata_fw$Cardiobascular_disease_fw[metadata_fw$HTA_fw == "Yes" | metadata_fw$Hypercholesterolemia_fw == "Yes" | metadata_fw$Stroke_fw == "Yes" | metadata_fw$Heart_attack_fw == "Yes" | metadata_fw$Angina_fw == "Yes" ] <- "Yes"  
+
+
+table(metadata_fw$Cardiobascular_disease_fw)
+
+
+```
+
+### digestive diseases: - Conditions1
+
+
+"HELICOBACTER",
+"CROHN",
+"COLITIS",
+"POLIPOS / Adenoma"
+
+Conditions1
+
+```{r}
+
+#recodificar
+table(follow_questionari$CRIBADO_HECES_RESULTADO)
+
+
+# HELICOBACTER
+is_yes_helico <- conditions_follow[conditions_follow$DISEASE == "HELICOBACTER",]
+is_yes_helico <- is_yes_helico$entity_id
+
+metadata_fw$Helicobacter_fw <- c(NA)
+metadata_fw$Helicobacter_fw[metadata_fw$entity_id %in% is_yes_helico] <- "Yes"   
+
+
+
+
+# CROHN
+is_yes_crohn <- conditions_follow[conditions_follow$DISEASE == "CROHN",]
+is_yes_crohn <- is_yes_crohn$entity_id
+
+metadata_fw$Chron_fw <- c(NA)
+metadata_fw$Chron_fw[metadata_fw$entity_id %in% is_yes_crohn] <- "Yes" 
+# 1=Normal; 2=Fissura, hemorroides, diverticles o pòlips; 3=Adenoma; 4=Malaltia inflamatòria intestinal (ex. Malaltia de Crohn); 5=Càncer
+id_crohn <- follow_questionari[follow_questionari$CRIBADO_HECES_RESULTADO == 4 ,]
+id_crohn <- id_crohn$entity_id
+metadata_fw$Chron_fw[metadata_fw$entity_id %in% id_crohn] <- "Yes" 
+
+
+
+# COLITIS
+is_yes_colitis <- conditions_follow[conditions_follow$DISEASE == "COLITIS",]
+is_yes_colitis <- is_yes_colitis$entity_id
+
+metadata_fw$Colitis_fw <- c(NA)
+metadata_fw$Colitis_fw[metadata_fw$entity_id %in% is_yes_colitis] <- "Yes" 
+
+
+# adenoma_polyp
+## definit anteriorment
+is_yes_adenoma <- conditions_follow[conditions_follow$DISEASE == "POLIPOS",]
+is_yes_adenoma <- is_yes_adenoma$entity_id
+
+metadata_fw$adenoma_polyp_fw <- c(NA)
+metadata_fw$adenoma_polyp_fw[metadata_fw$entity_id %in% is_yes_adenoma] <- "Yes" 
+# 1=Normal; 2=Fissura, hemorroides, diverticles o pòlips; 3=Adenoma; 4=Malaltia inflamatòria intestinal (ex. Malaltia de Crohn); 5=Càncer
+id_ade <- follow_questionari[follow_questionari$CRIBADO_HECES_RESULTADO == 3 ,]
+id_ade <- id_ade$entity_id
+metadata_fw$adenoma_polyp_fw[metadata_fw$entity_id %in% id_ade] <- "Yes" 
+
+
+
+
+
+# colorectal cancer = 
+# CRC
+## C18          C19-21 
+## CRIBADO_HECES_RESULTADO - 25="Càncer"
+
+table(conditions_follow$TIPO)
+conditions_follow[conditions_follow$TIPO == "C19-21",]
+
+# 1=Normal; 2=Fissura, hemorroides, diverticles o pòlips; 3=Adenoma; 4=Malaltia inflamatòria intestinal (ex. Malaltia de Crohn); 5=Càncer
+id_crc <- follow_questionari[follow_questionari$CRIBADO_HECES_RESULTADO == 5 ,]
+id_crc <- id_crc$entity_id
+
+id_crc_2  <- conditions_follow[conditions_follow$TIPO == "C18" | conditions_follow$TIPO == "C19-21" | conditions_follow$TIPO3 == "C18" | conditions_follow$TIPO3 == "C19-21",]
+id_crc_2  <- id_crc_2$entity_id
+
+id_crc <- c(id_crc, id_crc_2)  
+  
+
+metadata_fw$CRC_fw <- c(NA)
+metadata_fw$CRC_fw[metadata_fw$entity_id %in% id_crc] <- "Yes" 
+table(metadata_fw$CRC_fw)
+#  Yes 
+#  16
+   
+
+  
+
+## Digestive_disease (merge all)
+metadata_fw$Digestive_disease_fw <- c(NA)
+metadata_fw$Digestive_disease_fw[metadata_fw$Helicobacter_fw == "Yes" | metadata_fw$Chron_fw == "Yes" | metadata_fw$Colitis_fw == "Yes" | metadata_fw$adenoma_polyp_fw == "Yes" | metadata_fw$CRC_fw == "Yes" ] <- "Yes"  
+
+
+table(metadata_fw$Digestive_disease_fw)
+
+# Yes 
+# 104 
+
+```
+
+
+### Women related health
+
+Age at menarche (among women), 
+Age at menopause (among women), 
+Breast_disease (Fibroadenoma, Breast_cyst Other Breast cancer ) 
+
+Oral contraceptive use, 
+Hormone replacement therapy (HRT) use
+
+
+
+```{r}
+# Age at menarche (among women),  - Questionari1
+# NO DATA
+
+
+# Age at menopause (among women),  - Questionari1
+metadata_fw$Age_st_menopause_fw <- follow_questionari$MENSTRUACION_ULTIMA_EDAD
+metadata_fw$Age_st_menopause_fw[metadata_fw$Age_st_menopause_fw == "NULL"] <- NA 
+metadata_fw$Age_st_menopause_fw <- as.numeric(metadata_fw$Age_st_menopause_fw)
+
+```
+
+
+```{r}
+# breast_diseases
+metadata_fw$Mammography_fw <- follow_questionari$CRIBADO_MAMOGRAFIA
+metadata_fw$Mammography_fw[metadata_fw$Mammography_fw == "NULL"] <- NA 
+
+
+## Questionari1 ----- CRIBADO_MAMOGRAFIA_RESULTADO - 1="Normal",2="Anormal",20="Anormal NS/NC",21="Fibroadenoma",22="Quist",23="Papil·loma intraducta",24="Càncer",25="Altres",0="NS/NC"
+
+## Conditions1 ------  DISEASE: CANCER
+
+# "1=Home;2=Dona;
+
+
+# 1=Normal; 2=Quist, calcificacions, fibrosis, fibroadenoma, nòdul; 3=Hiperplàsia sense atípia; 4=Hiperplàsia ductal o lobulillar atípica, carcinoma lobulillar in situ, lseions columnars, papil·loma intraductal; 5=Càncer
+table(follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO)
+ #   1    2    3 NULL 
+#  374   50    9  866 
+
+## recodificació
+follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO[follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO == "NULL"] <- NA 
+follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO[follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO == "0"] <- NA 
+follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO[follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO == "1"] <- "Normal" 
+follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO[follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO == "2"] <- "Fibroadenoma" 
+follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO[follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO == "3"] <- "Breast_cyst" 
+follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO[follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO == "4"] <- "Breast_cyst" 
+follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO[follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO == "5"] <- "Breast_cancer" 
+
+
+
+## normal_breast
+is_yes_normal <- follow_questionari[follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO == "Normal",]
+is_yes_normal <- is_yes_normal$entity_id
+
+metadata_fw$normal_breast_fw <- c(NA)
+metadata_fw$normal_breast_fw[metadata_fw$entity_id %in% is_yes_normal] <- "Yes"   
+
+
+
+
+## Fibroadenoma
+is_yes_fibro <- follow_questionari[follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO == "Fibroadenoma",]
+is_yes_fibro <- is_yes_fibro$entity_id
+
+metadata_fw$Fibroadenoma_fw<- c(NA)
+metadata_fw$Fibroadenoma_fw[metadata_fw$entity_id %in% is_yes_fibro] <- "Yes"   
+
+
+## Breast_cyst
+is_yes_cyst <- follow_questionari[follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO == "Breast_cyst",]
+is_yes_cyst <- is_yes_cyst$entity_id
+
+metadata_fw$Breast_cyst_fw <- c(NA)
+metadata_fw$Breast_cyst_fw[metadata_fw$entity_id %in% is_yes_cyst] <- "Yes" 
+
+
+## Breast_cancer C50 174X
+## C50       
+table(conditions_follow$TIPO3)
+conditions_follow[conditions_follow$TIPO3 == "C50",]
+
+
+
+is_yes_BC <- follow_questionari[follow_questionari$CRIBADO_MAMOGRAFIA_RESULTADO == "Breast_cancer",]
+is_yes_BC <- is_yes_BC$entity_id
+
+
+id_bc_2  <- conditions_follow[conditions_follow$TIPO == "C50" | conditions_follow$TIPO3 == "C50" ,]
+id_bc_2  <- id_bc_2$entity_id
+
+
+# NO BC
+
+# table(conditions_follow$TIPO)
+# id_bc <- c(is_yes_BC, id_bc_2)  
+# 
+# 
+# metadata_fw$BC_fw <- c(NA)
+# metadata_fw$BC_fw[metadata_fw$entity_id %in% id_bc] <- "Yes" 
+# table(metadata_fw$BC_fw)
+
+
+
+
+
+## Breast_disease (merge all)
+metadata_fw$Breast_disease_fw <- c(NA)
+metadata_fw$Breast_disease_fw[metadata_fw$Fibroadenoma_fw == "Yes" | metadata_fw$Breast_cyst_fw == "Yes"  ] <- "Yes"  
+
+
+table(metadata_fw$Breast_disease_fw)
+
+# Yes 
+#  59
+
+```
+
+```{r}
+# Oral contraceptive use, - us d'anticonceptius (dones)
+# Questionari1 - OC_USE
+# 1=si;2=no
+
+# des de basline
+metadata_fw$Oral_contraceptive_fw <- follow_questionari$SALUD_MUJER_ANTICONCEPTIVOS
+
+metadata_fw$Oral_contraceptive_fw[metadata_fw$Oral_contraceptive_fw == "NULL"] <- NA
+metadata_fw$Oral_contraceptive_fw[metadata_fw$Oral_contraceptive_fw == "2"] <- "No"
+metadata_fw$Oral_contraceptive_fw[metadata_fw$Oral_contraceptive_fw == "1"] <- "Yes"
+
+```
+
+
+
+```{r}
+# Hormone replacement therapy (HRT) use (hormonal diff a anticonceptius)
+# Questionari1 - HRT_USE
+# 1=si;2=no
+metadata_fw$Hormone_replacement_therapy_fw <- follow_questionari$SALUD_MUJER_HORMONAS_ACTUAL
+
+metadata_fw$Hormone_replacement_therapy_fw[metadata_fw$Hormone_replacement_therapy_fw == "NULL"] <- NA
+metadata_fw$Hormone_replacement_therapy_fw[metadata_fw$Hormone_replacement_therapy_fw == "2"] <- "No"
+metadata_fw$Hormone_replacement_therapy_fw[metadata_fw$Hormone_replacement_therapy_fw == "1"] <- "Yes"
+
+
+table(metadata_fw$Hormone_replacement_therapy_fw)
+```
+
+
+### Men related health
+
+Prostate cancer
+
+```{r}
+#Prostate cancer
+
+## C61     
+table(conditions_follow$TIPO3)
+
+## 1="Normal",2="Anormal",0="NS/NC"
+# is_yes_PC <- Questionari1[Questionari1$CRIBADO_PSA_RESULTADO == "2",]
+# is_yes_PC <- is_yes_PC$entity_id
+
+
+id_pc  <- conditions_follow[conditions_follow$TIPO == "C61",]
+id_pc  <- id_pc$entity_id
+
+id_pc2  <- conditions_follow[conditions_follow$TIPO3 == "C61",]
+id_pc2  <- id_pc2$entity_id
+
+id_pc <- c(id_pc, id_pc2)  
+
+
+metadata_fw$PC_fw <- c(NA)
+metadata_fw$PC_fw[metadata_fw$entity_id %in% id_pc] <- "Yes" 
+table(metadata_fw$PC_fw)
+
+
+```
+
+### autoimmune diseases
+
+Crohn (Malaltia de Crohn)
+Colitis (Colitis ulcerosa, també pot ser autoimmunitària)
+Psoriasis
+Artritis (específicament l'Artritis Reumatoide)
+Lupus (Lupus eritematós sistèmic)
+
+
+```{r}
+#recodificar
+
+# Crohn -no
+
+
+# COLITIS
+is_yes_colitis <- conditions_follow[conditions_follow$DISEASE == "COLITIS",]
+is_yes_colitis <- is_yes_colitis$entity_id
+
+metadata_fw$Colitis_fw <- c(NA)
+metadata_fw$Colitis_fw[metadata_fw$entity_id %in% is_yes_colitis] <- "Yes"
+
+table(conditions_follow$DISEASE)
+
+# Psoriasis
+is_yes_pso <- conditions_follow[conditions_follow$DISEASE == "PSORIASIS",]
+is_yes_pso <- is_yes_pso$entity_id
+
+metadata_fw$Psoriasis_fw <- c(NA)
+metadata_fw$Psoriasis_fw[metadata_fw$entity_id %in% is_yes_pso] <- "Yes" 
+
+
+# arthritis
+is_yes_arthritis <- conditions_follow[conditions_follow$DISEASE == "ARTRITIS",]
+is_yes_arthritis <- is_yes_arthritis$entity_id
+
+metadata_fw$Arthritis_fw <- c(NA)
+metadata_fw$Arthritis_fw[metadata_fw$entity_id %in% is_yes_arthritis] <- "Yes" 
+
+
+
+# Lupus - cap
+
+
+## autoimmune diseases (merge all)
+metadata_fw$Autoimmune_diseases_fw <- c(NA)
+metadata_fw$Autoimmune_diseases_fw[metadata_fw$Colitis_fw == "Yes" | metadata_fw$Psoriasis_fw == "Yes" | metadata_fw$Arthritis_fw == "Yes"  ] <- "Yes"  
+
+
+table(metadata_fw$Autoimmune_diseases_fw)
+
+
+```
+
+
+
+### respiratory diseases
+
+Rinitis (RINITIS)
+EPOC (Malaltia pulmonar obstructiva crònica)
+Asma (ASMA)
+
+```{r}
+
+table(conditions_follow$DISEASE)
+
+# RINITIS
+is_yes_rinitis <- conditions_follow[conditions_follow$DISEASE == "RINITIS",]
+is_yes_rinitis <- is_yes_rinitis$entity_id
+
+metadata_fw$Rinitis_fw <- c(NA)
+metadata_fw$Rinitis_fw[metadata_fw$entity_id %in% is_yes_rinitis] <- "Yes" 
+
+
+# EPOC
+is_yes_epoc <- conditions_follow[conditions_follow$DISEASE == "EPOC",]
+is_yes_epoc <- is_yes_epoc$entity_id
+
+metadata_fw$EPOC_fw <- c(NA)
+metadata_fw$EPOC_fw[metadata_fw$entity_id %in% is_yes_epoc] <- "Yes" 
+
+
+# ASMA
+is_yes_asma <- conditions_follow[conditions_follow$DISEASE == "ASMA",]
+is_yes_asma <- is_yes_asma$entity_id
+
+metadata_fw$Asma_fw <- c(NA)
+metadata_fw$Asma_fw[metadata_fw$entity_id %in% is_yes_asma] <- "Yes" 
+
+
+
+
+## respiratory diseases (merge all)
+metadata_fw$Respiratory_diseases_fw <- c(NA)
+  metadata_fw$Respiratory_diseases_fw[metadata_fw$Rinitis_fw == "Yes" | metadata_fw$EPOC_fw == "Yes"  | metadata_fw$Asma_fw == "Yes"] <- "Yes"  
+
+
+table(metadata_fw$Respiratory_diseases_fw)
+```
+
+### cancer
+
+```{r}
+# creació variable cancer (all)
+
+
+meta_questionari_cancer_fw <- follow_questionari[follow_questionari$CRIBADO_HECES_RESULTADO == 5 , ]
+
+meta_condition_cancer_fw  <-conditions_follow[conditions_follow$DISEASE == "CANCER" ,]
+
+id_cancer_fw <- c(meta_questionari_cancer_fw$entity_id, meta_condition_cancer_fw$entity_id)
+table(duplicated(id_cancer_fw))
+# FALSE 
+#   36 
+   
+   
+metadata_fw$cancer_fw <- rep(NA, nrow(metadata_fw))
+metadata_fw$cancer_fw[which(metadata_fw$entity_id %in% id_cancer_fw)] <- 'yes'
+
+table(metadata_fw$cancer_fw)
+#     yes 
+#     36
+
+
+
+```
+
+
+### smoking
+
+```{r}
+colnames(follow_questionari)
+
+# [346] "smoking_habit"                              
+# [347] "smoking_time"                                
+# [348] "smoking_cesation_time"                      
+# [349] "smoking_packs_year"                       
+
+
+
+smoking_fw <- follow_questionari[,c(1,346:349)]
+
+colnames(smoking_fw) <- c("entity_id"        ,     "smoking_habit_fw"     ,    "smoking_time_fw" ,  "smoking_cesation_time_fw" ,"smoking_packs_year_fw"   )
+
+
+smoking_fw$smoking_habit_fw[smoking_fw$smoking_habit_fw == "1"] <- "smoker"
+smoking_fw$smoking_habit_fw[smoking_fw$smoking_habit_fw == "2"] <- "ex-smoker"
+smoking_fw$smoking_habit_fw[smoking_fw$smoking_habit_fw == "3"] <- "non smoker"
+
+table(smoking_fw$smoking_habit_fw)
+
+smoking_fw[smoking_fw == "NULL"] <- NA
+
+
+table(smoking_fw$smoking_habit_fw)
+# ex-smoker non smoker     smoker 
+#         72          2         42 
+
+```
+
+```{r}
+table(smoking_fw$entity_id %in% metadata_fw$entity_id)
+#merge 
+metadata_fw <- left_join(metadata_fw, smoking_fw, by = "entity_id")
+
+```
+
+
+### alcohol
+
+
+
+```{r}
+
+
+# ubes_who
+# ubes_epic <- NO DATA
+
+
+
+
+
+```
+
+
+
+### activitat fisica
+
+
+
+```{r}
+                                             
+# [371] "mets_semana"        - questionar1
+
+
+# ] mets_semana - 
+# inactive (<3.75 MET-h/week),  +2
+# low volume (3.75–7.49 MET-h/week),  +1
+# moderate volume (7.50~16.49 MET-h/week),  +0
+# high volume (16.50~25.49 MET-h/week) +0
+# very high volume (≥25.50 MET-h/week) +0
+colnames(follow_questionari)
+
+
+physical_activity_mets_fw <- follow_questionari[,c(1,371)]
+physical_activity_mets_fw[physical_activity_mets_fw == "NULL"] <- NA
+physical_activity_mets_fw$mets_semana <- as.numeric(physical_activity_mets_fw$mets_semana)
+
+
+colnames(physical_activity_mets_fw) <- c("entity_id"        ,     "phyA_mets_week_fw" )
+
+```
+
+
+```{r}
+table(physical_activity_mets_fw$entity_id %in% metadata_fw$entity_id)
+#merge 
+metadata_fw <- left_join(metadata_fw, physical_activity_mets_fw, by = "entity_id")
+
+
+summary(metadata_fw$phyA_mets_week_fw)
+metadata_fw[metadata_fw$phyA_mets_week_fw > 200,]
+```
+
+
+
+
+
+### save follow
+
+```{r}
+metadata_fw
+
+saveRDS(metadata_fw, "metadata_fw_2018.rds")
+
+
+```
+
+
+
+
+
+## C) Actualitzar basline segons follow-up (no tots tenen dades follow-up)
+ 
+La idea és actualitzar les dades bl amb noves dades de follow-up. 
+No ens quedem directament amb les dades de follow up del 2018 perque és incomplet en diversos pacients. 
+En el missing de 2018 es quedaran les dades del basline.
+
+ 
+```{r}
+
+table(identical(metadata_SCD_2024$entity_id , metadata_fw$entity_id))
+
+metadata_merge_bl_fw2018 <- merge(merged_data, metadata_fw, by = "entity_id")
+metadata_merge_bl_fw2018
+
+
+
+colnames(metadata_merge_bl_fw2018)
+
+
+
+# variables que es mantenen bl:
+      # [1] "entity_id"            no canvia          
+      # [2] "id_icobiobanc"        no canvia                     
+      # [3] "Sex"                  no canvia                  
+      # [4] "Age"           -> actualitzat presa femta 2024                 
+      # [5] "AgeGroup"        -> actualitzat presa femta 2024                
+      # [6] "BMI"  (grup)              sense actualitzacio            
+      # [7]  "Studies"           sense actualitzacio              
+      # [8] "Annual_income"      sense actualitzacio             
+      # [9] "Exposome_urbanization"    -> actualitzat presa femta 2024          
+      # [10] "Locality"                ns - a borrar
+      # [11] "Postal_code"             ns - a borrar      
+      # [12] "Nom.comarca"              ns - a borrar    
+      # [13] "Province"              ns - a borrar
+      # [16]  "Ethnicity"            no canvia  
+      # [18] "bmi" (numeric)          sense actualitzacio
+      # [19] "Obesity"                a borrar
+      # [33] "Age_st_menopause"       sense actualitzacio
+
+
+
+# 
+
+# [14]  "adenoma_polyp"           [75]  "adenoma_polyp_fw"                       
+# [15] "cancer"                   [95] "cancer_fw" 
+# [17] "Mediterranean_diet"     - [64] "predimed_cat_fw" 
+# [20] "Diabetes"                - [65] "Diabetes_fw"       
+# [21] "HTA"                       [66]  "HTA_fw"       
+# [22] "Hypercholesterolemia"     [67]  "Hypercholesterolemia_fw"         
+# [23] "Stroke"                   [68] "Stroke_fw"      
+# [24] "Heart_attack"             [69] "Heart_attack_fw"         
+# [25] "Angina"                   [70] "Angina_fw"       
+# [26] "Cardiobascular_disease"   [71] "Cardiobascular_disease_fw"   
+# [27] "Helicobacter"             [72]    "Helicobacter_fw"                
+# [28] "Chron"                    [73]     "Chron_fw" 
+# [29] "Colitis"                  [74] "Colitis_fw"                                 
+# [30] "Digestive_disease"        [77] "Digestive_disease_fw"       
+# [31] "CRC"                      [76] "CRC_fw"    
+# [32] "Age_st_menarche"            sense actualitzacio  
+
+# [33] "Age_st_menopause"         [78]   "Age_st_menopause_fw"               
+# [34] "Mammography"              [79]    "Mammography_fw"   
+# [35] "normal_breast"            [80] "normal_breast_fw"       
+# [36] "Fibroadenoma"             [81]      "Fibroadenoma_fw"                     
+# [37] "Breast_cyst"              [82]      "Breast_cyst_fw"  
+# [38] "Breast_other"                  
+# [39] "BC"                        no nous casos                                 
+# [40] "Breast_disease"            [83]  "Breast_disease_fw"  
+# [41] "Oral_contraceptive"        [84]     "Oral_contraceptive_fw" 
+# [42] "Hormone_replacement_therapy" [85] "Hormone_replacement_therapy_fw" 
+# [43] "PC"                         [86] "PC_fw"       
+# [44] "Psoriasis"                  [87] "Psoriasis_fw"                          
+# [45] "Arthritis"                  [88] "Arthritis_fw"              
+# [46] "Autoimmune_diseases"        [89]  "Autoimmune_diseases_fw"     
+# [47] "Respiratory_diseases"       [93]   "Respiratory_diseases_fw" 
+# [48] "Rinitis"                    [90]      "Rinitis_fw" 
+# [49] "EPOC"                       [91]   "EPOC_fw"
+# [50] "Asma"                       [92]   "Asma_fw"
+
+# [51] "AINES_bl"                       sense actualitzacio
+# [52] "AINES_bl_frq"                  sense actualitzacio 
+# [53] "AINES_bl_pa"                   sense actualitzacio 
+# [54] "Med_bl_frq"                     sense actualitzacio
+# [55] "Med_bl"                        sense actualitzacio 
+# [56] "Med_bl_pa"                     sense actualitzacio 
+
+# [57] "smoking_habit_bl"           [95] "smoking_habit_fw"                
+# [58] "smoking_time_bl"            [96] "smoking_time_fw"                
+# [59] "smoking_cesation_time_bl"   [97]    "smoking_cesation_time_fw"      
+# [60] "smoking_packs_year_bl"      [98]    "smoking_packs_year_fw"  
+
+# [61] "alcohol_epic_habit_bl"          sense actualitzacio 
+
+# [62] "phyA_mets_week_bl"          [99] "phyA_mets_week_fw" 
+```
+
+
+```{r}
+############################ estic per aqui a actualitzar bl, amb el que tinc
+
+
+
+# recodificar
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate_if(
+    # Només aplica a columnes de tipus character o factor
+    ~ is.character(.) || is.factor(.),
+    # Reemplaçar "no" amb "No" i "yes" amb "Yes"
+    ~ recode(., "no" = "No", "yes" = "Yes")
+  )
+
+
+```
+
+
+```{r}
+
+# [14]  "adenoma_polyp"           [75]  "adenoma_polyp_fw"  
+
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    adenoma_polyp = as.character(adenoma_polyp),
+    adenoma_polyp_fw = as.character(adenoma_polyp_fw),
+    adenoma_polyp_rv = ifelse(!is.na(adenoma_polyp_fw), adenoma_polyp_fw, adenoma_polyp)
+  )
+
+
+metadata_merge_bl_fw2018[,c(1,14,75, 100)]
+
+
+
+# [15] "cancer"                   [95] "cancer_fw" 
+
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    cancer = as.character(cancer),
+    cancer_fw = as.character(cancer_fw),
+    cancer_rv = ifelse(!is.na(cancer_fw), cancer_fw, cancer)
+  )
+
+metadata_merge_bl_fw2018[,c(1,15,94,101)]
+
+
+
+
+
+
+# [17] "Mediterranean_diet"     - [64] "predimed_cat_fw" 
+# recodificar
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate_if(
+    # Només aplica a columnes de tipus character o factor
+    ~ is.character(.) || is.factor(.),
+    # Reemplaçar "no" amb "No" i "yes" amb "Yes"
+    ~ recode(., "medium" = "Medium", "high" = "High", "low" = "Low")
+  )
+
+
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Mediterranean_diet = as.character(Mediterranean_diet),
+    predimed_cat_fw = as.character(predimed_cat_fw),
+    Mediterranean_diet_rv = ifelse(!is.na(predimed_cat_fw), predimed_cat_fw, Mediterranean_diet)
+  )
+
+metadata_merge_bl_fw2018[,c(1,17,64,102)]
+
+
+
+
+
+
+
+# [20] "Diabetes"                - [65] "Diabetes_fw"     
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Diabetes = as.character(Diabetes),
+    Diabetes_fw = as.character(Diabetes_fw),
+    Diabetes_rv = ifelse(!is.na(Diabetes_fw), Diabetes_fw, Diabetes)
+  )
+
+metadata_merge_bl_fw2018[,c(1,20,65,103)]
+
+
+
+
+# [21] "HTA"                       [66]  "HTA_fw"     
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    HTA = as.character(HTA),
+    HTA_fw = as.character(HTA_fw),
+    HTA_rv = ifelse(!is.na(HTA_fw), HTA_fw, HTA)
+  )
+
+metadata_merge_bl_fw2018[,c(1,21,66,104)]
+
+
+
+
+
+
+# [22] "Hypercholesterolemia"     [67]  "Hypercholesterolemia_fw"  
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Hypercholesterolemia = as.character(Hypercholesterolemia),
+    Hypercholesterolemia_fw = as.character(Hypercholesterolemia_fw),
+    Hypercholesterolemia_rv = ifelse(!is.na(Hypercholesterolemia_fw), Hypercholesterolemia_fw, Hypercholesterolemia)
+  )
+
+metadata_merge_bl_fw2018[,c(1,22,67,105)]
+
+
+
+
+
+
+
+# [23] "Stroke"                   [68] "Stroke_fw"      
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Stroke = as.character(Stroke),
+    Stroke_fw = as.character(Stroke_fw),
+    Stroke_rv = ifelse(!is.na(Stroke_fw), Stroke_fw, Stroke)
+  )
+
+metadata_merge_bl_fw2018[,c(1,23,68,106)]
+
+
+
+
+
+
+# [24] "Heart_attack"             [69] "Heart_attack_fw"   
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Heart_attack = as.character(Heart_attack),
+    Heart_attack_fw = as.character(Heart_attack_fw),
+    Heart_attack_rv = ifelse(!is.na(Heart_attack_fw), Heart_attack_fw, Heart_attack)
+  )
+
+metadata_merge_bl_fw2018[,c(1,24,69,107)]
+
+
+
+
+# [25] "Angina"                   [70] "Angina_fw"       
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Angina = as.character(Angina),
+    Angina_fw = as.character(Angina_fw),
+    Angina_rv = ifelse(!is.na(Angina_fw), Angina_fw, Angina)
+  )
+
+metadata_merge_bl_fw2018[,c(1,25,70,108)]
+
+
+
+# [26] "Cardiobascular_disease"   [71] "Cardiobascular_disease_fw"   
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Cardiobascular_disease = as.character(Cardiobascular_disease),
+    Cardiobascular_disease_fw = as.character(Cardiobascular_disease_fw),
+    Cardiobascular_disease_rv = ifelse(!is.na(Cardiobascular_disease_fw), Cardiobascular_disease_fw, Cardiobascular_disease)
+  )
+
+metadata_merge_bl_fw2018[,c(1,26,71,109)]
+
+
+
+# [27] "Helicobacter"             [72]    "Helicobacter_fw"     
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Helicobacter = as.character(Helicobacter),
+    Helicobacter_fw = as.character(Helicobacter_fw),
+    Helicobacter_rv = ifelse(!is.na(Helicobacter_fw), Helicobacter_fw, Helicobacter)
+  )
+
+metadata_merge_bl_fw2018[,c(1,27,72,110)]
+
+
+
+# [28] "Chron"                    [73]     "Chron_fw" 
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Chron = as.character(Chron),
+    Chron_fw = as.character(Chron_fw),
+    Chron_rv = ifelse(!is.na(Chron_fw), Chron_fw, Chron)
+  )
+
+metadata_merge_bl_fw2018[,c(1,28,73,111)]
+
+
+
+# [29] "Colitis"                  [74] "Colitis_fw"   
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Colitis = as.character(Colitis),
+    Colitis_fw = as.character(Colitis_fw),
+    Colitis_rv = ifelse(!is.na(Colitis_fw), Colitis_fw, Colitis)
+  )
+
+metadata_merge_bl_fw2018[,c(1,29,74,112)]
+
+
+
+
+# [30] "Digestive_disease"        [77] "Digestive_disease_fw"   
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Digestive_disease = as.character(Digestive_disease),
+    Digestive_disease_fw = as.character(Digestive_disease_fw),
+    Digestive_disease_rv = ifelse(!is.na(Digestive_disease_fw), Digestive_disease_fw, Digestive_disease)
+  )
+
+metadata_merge_bl_fw2018[,c(1,30,77,113)]
+
+
+
+# [31] "CRC"                      [76] "CRC_fw"  
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    CRC = as.character(CRC),
+    CRC_fw = as.character(CRC_fw),
+    CRC_rv = ifelse(!is.na(CRC_fw), CRC_fw, CRC)
+  )
+
+metadata_merge_bl_fw2018[,c(1,31,76,114)]
+
+
+# [32] "Age_st_menopause"          [78]   Age_st_menopause_fw
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Age_st_menopause = as.character(Age_st_menopause),
+    Age_st_menopause_fw = as.character(Age_st_menopause_fw),
+    Age_st_menopause_rv = ifelse(!is.na(Age_st_menopause_fw), Age_st_menopause_fw, Age_st_menopause)
+  )
+
+metadata_merge_bl_fw2018[,c(1,33,78,115)]
+
+
+            
+# [34] "Mammography"              [79]    "Mammography_fw"   
+# no apica
+
+
+
+# [35] "normal_breast"            [80] "normal_breast_fw"    
+# no aplica. ens quedem amb normal_breast_fw
+
+
+
+# [36] "Fibroadenoma"             [81]      "Fibroadenoma_fw" 
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Fibroadenoma = as.character(Fibroadenoma),
+    Fibroadenoma_fw = as.character(Fibroadenoma_fw),
+    Fibroadenoma_rv = ifelse(!is.na(Fibroadenoma_fw), Fibroadenoma_fw, Fibroadenoma)
+  )
+
+metadata_merge_bl_fw2018[,c(1,36,81,116)]
+
+
+
+
+
+# [37] "Breast_cyst"              [82]      "Breast_cyst_fw"  
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Breast_cyst = as.character(Breast_cyst),
+    Breast_cyst_fw = as.character(Breast_cyst_fw),
+    Breast_cyst_rv = ifelse(!is.na(Breast_cyst_fw), Breast_cyst_fw, Breast_cyst)
+  )
+
+metadata_merge_bl_fw2018[,c(1,37,82,117)]
+
+
+
+
+# [38] "Breast_other"             no data
+
+# [39] "BC"                        no new cases
+
+# [40] "Breast_disease"            [83]  "Breast_disease_fw"  
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Breast_disease = as.character(Breast_disease),
+    Breast_disease_fw = as.character(Breast_disease_fw),
+    Breast_disease_rv = ifelse(!is.na(Breast_disease_fw), Breast_disease_fw, Breast_disease)
+  )
+
+metadata_merge_bl_fw2018[,c(1,40,83,118)]
+
+
+
+
+# [41] "Oral_contraceptive"        [84]     "Oral_contraceptive_fw" 
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Oral_contraceptive = as.character(Oral_contraceptive),
+    Oral_contraceptive_fw = as.character(Oral_contraceptive_fw),
+    Oral_contraceptive_rv = ifelse(!is.na(Oral_contraceptive_fw), Oral_contraceptive_fw, Oral_contraceptive)
+  )
+
+metadata_merge_bl_fw2018[,c(1,41,84,119)]
+
+
+
+# [42] "Hormone_replacement_therapy" [85] "Hormone_replacement_therapy_fw" 
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Hormone_replacement_therapy = as.character(Hormone_replacement_therapy),
+    Hormone_replacement_therapy_fw = as.character(Hormone_replacement_therapy_fw),
+    Hormone_replacement_therapy_rv = ifelse(!is.na(Hormone_replacement_therapy_fw), Hormone_replacement_therapy_fw, Hormone_replacement_therapy)
+  )
+
+metadata_merge_bl_fw2018[,c(1,42,85,120)]
+
+
+
+# [43] "PC"                         [86] "PC_fw"      
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    PC = as.character(PC),
+    PC_fw = as.character(PC_fw),
+    PC_rv = ifelse(!is.na(PC_fw), PC_fw, PC)
+  )
+
+metadata_merge_bl_fw2018[,c(1,43,86,121)]
+
+
+
+
+
+# [44] "Psoriasis"                  [87] "Psoriasis_fw"     
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Psoriasis = as.character(Psoriasis),
+    Psoriasis_fw = as.character(Psoriasis_fw),
+    Psoriasis_rv = ifelse(!is.na(Psoriasis_fw), Psoriasis_fw, Psoriasis)
+  )
+
+metadata_merge_bl_fw2018[,c(1,44,87,122)]
+
+
+
+
+# [45] "Arthritis"                  [88] "Arthritis_fw"       
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Arthritis = as.character(Arthritis),
+    Arthritis_fw = as.character(Arthritis_fw),
+    Arthritis_rv = ifelse(!is.na(Arthritis_fw), Arthritis_fw, Arthritis)
+  )
+
+metadata_merge_bl_fw2018[,c(1,45,88,123)]
+
+
+
+
+# [46] "Autoimmune_diseases"        [89]  "Autoimmune_diseases_fw"  
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Autoimmune_diseases = as.character(Autoimmune_diseases),
+    Autoimmune_diseases_fw = as.character(Autoimmune_diseases_fw),
+    Autoimmune_diseases_rv = ifelse(!is.na(Autoimmune_diseases_fw), Autoimmune_diseases_fw, Autoimmune_diseases)
+  )
+
+metadata_merge_bl_fw2018[,c(1,46,89,124)]
+
+
+
+# [47] "Respiratory_diseases"       [93]   "Respiratory_diseases_fw" 
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Respiratory_diseases = as.character(Respiratory_diseases),
+    Respiratory_diseases_fw = as.character(Respiratory_diseases_fw),
+    Respiratory_diseases_rv = ifelse(!is.na(Respiratory_diseases_fw), Respiratory_diseases_fw, Respiratory_diseases)
+  )
+
+metadata_merge_bl_fw2018[,c(1,47,93,125)]
+
+
+
+
+# [48] "Rinitis"                    [90]      "Rinitis_fw" 
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Rinitis = as.character(Rinitis),
+    Rinitis_fw = as.character(Rinitis_fw),
+    Rinitis_rv = ifelse(!is.na(Rinitis_fw), Rinitis_fw, Rinitis)
+  )
+
+metadata_merge_bl_fw2018[,c(1,48,90,126)]
+
+
+
+# [49] "EPOC"                       [91]   "EPOC_fw"
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    EPOC = as.character(EPOC),
+    EPOC_fw = as.character(EPOC_fw),
+    EPOC_rv = ifelse(!is.na(EPOC_fw), EPOC_fw, EPOC)
+  )
+
+metadata_merge_bl_fw2018[,c(1,49,91,127)]
+
+
+
+# [50] "Asma"                       [92]   "Asma_fw"
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    Asma = as.character(Asma),
+    Asma_fw = as.character(Asma_fw),
+    Asma_rv = ifelse(!is.na(Asma_fw), Asma_fw, Asma)
+  )
+
+metadata_merge_bl_fw2018[,c(1,50,92,128)]
+
+
+
+
+# [51] "AINES_bl"                       sense actualitzacio
+# [52] "AINES_bl_frq"                  sense actualitzacio 
+# [53] "AINES_bl_pa"                   sense actualitzacio 
+# [54] "Med_bl_frq"                     sense actualitzacio
+# [55] "Med_bl"                        sense actualitzacio 
+# [56] "Med_bl_pa"                     sense actualitzacio 
+
+# [57] "smoking_habit_bl"           [95] "smoking_habit_fw"    
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    smoking_habit_bl = as.character(smoking_habit_bl),
+    smoking_habit_fw = as.character(smoking_habit_fw),
+    smoking_habit_rv = ifelse(!is.na(smoking_habit_fw), smoking_habit_fw, smoking_habit_bl)
+  )
+
+metadata_merge_bl_fw2018[,c(1,57,95,129)]
+
+
+
+# [58] "smoking_time_bl"            [96] "smoking_time_fw"     
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    smoking_time_bl = as.character(smoking_time_bl),
+    smoking_time_fw = as.character(smoking_time_fw),
+    smoking_time_rv = ifelse(!is.na(smoking_time_fw), smoking_time_fw, smoking_time_bl)
+  )
+
+metadata_merge_bl_fw2018[,c(1,58,96,130)]
+
+
+
+
+# [59] "smoking_cesation_time_bl"   [97]    "smoking_cesation_time_fw"   
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    smoking_cesation_time_bl = as.character(smoking_cesation_time_bl),
+    smoking_cesation_time_fw = as.character(smoking_cesation_time_fw),
+    smoking_cesation_time_rv = ifelse(!is.na(smoking_cesation_time_fw), smoking_cesation_time_fw, smoking_cesation_time_bl)
+  )
+
+metadata_merge_bl_fw2018[,c(1,59,97,131)]
+
+
+
+# [60] "smoking_packs_year_bl"      [98]    "smoking_packs_year_fw" 
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    smoking_packs_year_bl = as.character(smoking_packs_year_bl),
+    smoking_packs_year_fw = as.character(smoking_packs_year_fw),
+    smoking_packs_year_rv = ifelse(!is.na(smoking_packs_year_fw), smoking_packs_year_fw, smoking_packs_year_bl)
+  )
+
+metadata_merge_bl_fw2018[,c(1,60,98,132)]
+
+
+
+# [61] "alcohol_epic_habit_bl"          sense actualitzacio 
+
+
+
+# [62] "phyA_mets_week_bl"          [99] "phyA_mets_week_fw" 
+
+metadata_merge_bl_fw2018 <- metadata_merge_bl_fw2018 %>%
+  mutate(
+    phyA_mets_week_bl = as.character(phyA_mets_week_bl),
+    phyA_mets_week_fw = as.character(phyA_mets_week_fw),
+    phyA_mets_week_rv = ifelse(!is.na(phyA_mets_week_fw), phyA_mets_week_fw, phyA_mets_week_bl)
+  )
+
+metadata_merge_bl_fw2018[,c(1,62,99,133)]
+
+
+
+```
+
+### save
+
+```{r}
+saveRDS(metadata_merge_bl_fw2018, "metadata_merge_bl_fw2018.rds")
+
+
+```
+
+
+
+
+## D) dades feces collection
+
+dades questionar entregat - recollida mostres femta 2022-2023
+A 25/10/2024 hi ha 262 pacients amb questionaris no introduits al RedCup
+
+```{r}
+enquesta_femta <- read_csv("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/data/GCATMbEnquesta-FecalenqseqNM_DATA_2024-10-25.csv")
+
+# Dades de alt interes:
+
+# [oral_antibiotic] - 
+# [antibiotic_injection] - 
+# [stomach_protector]
+# [heartburn_medication]
+
+# [colonoscopy] -> implica neteja intesti
+# 0	No
+# 1	Si
+
+
+# [last_week_prebiotic] -[last_week_probiotic] 
+
+
+
+```
+
+### mediterranean_diet adherence (last week)
+
+#### 1 aceite_grasa_score
+
+```{r}
+# 14 PUNTS:
+# 1 predimed.v1$aceite_grasa_score:+  CONSUMO_GRASA_ACEITE_OLIVA or CONSUMO_GRASA_ACEITE_OLIVA_VIRGEN >=4 cops/dia - . Olive oil (≥1 spoon/day) 						+1
+
+
+
+# NO DATA
+```
+
+#### 2 aceite_oliva_score
+
+```{r}
+# 2 predimed.v1$aceite_oliva_score: NA no info
+# 4 o > cucharadas +1
+
+
+# [last_week_oil]
+# 1	Nunca
+# 2	1 vez a la semana
+# 3	2-4 veces a la semana
+# 4	5-6 veces a la semana
+# 5	1 vez al día
+# 6	2-3 veces al día
+# 7	4-5 veces al día
+# 8	Más de 6 veces al díaç
+
+
+
+enquesta_femta$last_week_oil
+
+table(enquesta_femta$last_week_oil)
+
+aceite_oliva_score <- enquesta_femta[,c(1,2, 57 )]
+
+aceite_oliva_score$aceite_oliva_score <- ifelse(aceite_oliva_score$last_week_oil >= 7, 1, 0)
+
+
+aceite_oliva_score <- aceite_oliva_score[,c(1,4)]
+```
+
+
+#### 3 verduras_score
+
+```{r}
+# 3 predimed.v1$verduras_score: 1 = 20 + racions / dia (1 racio 200g)
+# 3. Vegetables or salad (≥1 serving/day)					+1
+last_week_vegetables
+
+
+colnames(enquesta_femta)
+
+vegetable_score <- enquesta_femta[,c(1,2,38  )]
+
+vegetable_score$vegetable_score <- ifelse(vegetable_score$last_week_vegetables >= 6, 1, 0)
+
+table(vegetable_score$vegetable_score)
+# 0    1 
+# 807 244 
+
+vegetable_score <- vegetable_score[,c(1,4)]
+```
+
+
+#### 4 fruta_score
+
+```{r}
+# FRUITA
+# 4 predimed.v1$fruta_score: pels valors 1, 2 de PREDIMED_FRUTA s'assignen els punts 1, 0 respectivament
+
+# >= 3 racions/ dia = 1
+
+colnames(enquesta_femta)
+fruit_score <- enquesta_femta[,c(1,2, 37 )]
+
+
+
+
+fruit_score$fruit_score <- ifelse(fruit_score$last_week_fruit >= 6, 1, 0)
+
+table(fruit_score$fruit_score)
+# 0    1 
+#643 405 
+
+fruit_score <- fruit_score[,c(1,4)]
+
+```
+
+
+#### 5 carne_roja_score
+
+```{r}
+# CARN VERMELLA
+# 5 predimed.v1$carne_roja_score: pels valors 1, 2 de PREDIMED_CARNES_ROJAS s'assignen els punts 0, 1 respectivament
+
+# Racions de carn vermella(hHamburguesa, salsitxa o embotit ) 1 racio = 100-150 g. <1 = 1
+#  Meat (<1 serving/day)	
+
+
+colnames(enquesta_femta)
+red_score <- enquesta_femta[,c(1,2, 50 )]
+
+
+red_score$red_score <- ifelse(red_score$last_week_red_meat <= 4, 1, 0)
+
+table(red_score$last_week_red_meat)
+
+table(red_score$red_score)
+# 0    1 
+#17 1033 
+
+
+
+
+```
+
+
+#### 6 mantequilla_score
+
+```{r}
+# MANTEGA
+# 6 predimed.v1$mantequilla_score: pels valors 1, 2 de PREDIMED_MANTEQUILLA s'assignen els punts 0, 1 respectivament
+
+# mantega, margarina o nata. 1 porcio = 12g. <1 = 1
+
+
+# NO DATA
+```
+
+
+#### 7 bebidas_carb_score
+
+```{r}
+# CARB DRINKS
+# 7 predimed.v1$bebidas_carb_score: pels valors 1, 2 de PREDIMED_BEBIDAS_CARBONATADAS s'assignen els punts 0, 1 respectivament
+
+# begudas carbonatadas o ensucrades (refrescos, colas, tonicas etc) <1 = +1
+
+# [last_week_light_drink]
+# [last_week_sugar_drink]
+
+colnames(enquesta_femta)
+
+carb_drinks_score <- enquesta_femta[,c(1,2, 29:30 )]
+
+
+# recodificació per tenir racions /dia
+# 1	Nunca
+# 2	1 vez a la semana
+# 3	2-4 veces a la semana
+# 4	5-6 veces a la semana
+# 5	1 vez al día
+# 6	2-3 veces al día
+# 7	4-5 veces al día
+# 8	Más de 6 veces al día
+
+library(forcats)
+for(i in 3:4) {  carb_drinks_score[[i]] <- as.character(carb_drinks_score[[i]])}
+for(i in 3:4) { carb_drinks_score[[i]] <- fct_recode(carb_drinks_score[[i]],
+                                    "0"  = "1", 
+                                    "0.14"  = "2", 
+                                    "0.43"  = "3", 
+                                    "0.79"  = "4", 
+                                    "1"  = "5", 
+                                    "2.5"  = "6", 
+                                    "2.5"  = "7", 
+                                    "5"  = "8")
+}
+
+
+for(i in 3:4) {  carb_drinks_score[[i]] <- as.character(carb_drinks_score[[i]])}
+for(i in 3:4) {  carb_drinks_score[[i]] <- as.numeric(carb_drinks_score[[i]])}
+
+
+carb_drinks_score$carb_drinks_rations <- rowSums(carb_drinks_score[ , 3:4], na.rm = TRUE)
+
+
+carb_drinks_score$carb_drinks_score <- ifelse(carb_drinks_score$carb_drinks_rations < 1, 1, 0)
+
+table(carb_drinks_score$carb_drinks_score)
+# 0    1 
+#68 1267 
+
+carb_drinks_score <- carb_drinks_score[,c(1,6)]
+```
+
+
+#### 8 vino_score
+
+
+```{r}
+# VI
+# 8 predimed.v1$vino_score: pels valors 1, 2 de PREDIMED_VINO s'assignen els punts 1, 0 respectivament
+# NO DATA
+
+
+```
+
+
+#### 9 legumbres_score
+
+
+```{r}
+# LEGUMES
+# 9 predimed.v1$legumbres_score: pels valors 1, 2 de PREDIMED_LEGUMBRES s'assignen els punts 1, 0 respectivament
+
+
+#5.
+# 1 racio = 150g en plat.   (≥3 servings/week) 			+1
+
+
+colnames(enquesta_femta)
+legumes_score <- enquesta_femta[,c(1,2, 42 )]
+
+
+legumes_score$legumes_score <- ifelse(legumes_score$last_week_beans_lentils >= 3, 1, 0)
+
+
+table(legumes_score$legumes_score)
+# 0    1 
+#779 276 
+
+legumes_score <- legumes_score[,c(1,4)]
+
+
+
+
+```
+
+#### 10 pescado_score
+
+```{r}
+# FISH
+# 10 predimed.v1$pescado_score: pels valors 1, 2 de PREDIMED_PESCADO s'assignen els punts 1, 0 respectivament
+
+# fish/week  (≥3 servings/week) 			+1
+
+
+
+colnames(enquesta_femta)
+fish_score <- enquesta_femta[,c(1,2, 53 )]
+
+
+fish_score$fish_score <- ifelse(fish_score$last_week_fish >= 3, 1, 0)
+
+
+table(fish_score$fish_score)
+# 0    1 
+#491 561
+
+fish_score <- fish_score[,c(1,4)]
+
+```
+
+
+#### 11 reposteria_score
+
+
+```{r}
+# BAKERY (non home made)
+# 11 predimed.v1$reposteria_score: pels valors 1, 2 de PREDIMED_REPOSTERIA s'assignen els punts 0, 1 respectivament
+
+# <2 /week +1
+# last_week_sweet]
+
+colnames(enquesta_femta)
+bakery_score <- enquesta_femta[,c(1,2, 54 )]
+
+
+bakery_score$bakery_score <- ifelse(bakery_score$last_week_sweet <= 2, 1, 0)
+
+
+table(bakery_score$bakery_score)
+# 0    1 
+#601 443 
+
+bakery_score <- bakery_score[,c(1,4)]
+
+
+```
+
+
+#### 12 frutos_secos_score
+
+
+```{r}
+# dried fruits
+# 12 predimed.v1$frutos_secos_score: pels valors 1, 2 de PREDIMED_FRUTOS_SECOS s'assignen els punts 1, 0 respectivament
+
+# >= 3 / week = +1
+
+# [last_week_nuts]
+
+
+colnames(enquesta_femta)
+dried_fruits <- enquesta_femta[,c(1,2, 55 )]
+
+
+dried_fruits$dried_fruits <- ifelse(dried_fruits$last_week_nuts >= 3, 1, 0)
+
+
+table(dried_fruits$dried_fruits)
+# 0    1 
+#379 670 
+
+dried_fruits_score <- dried_fruits[,c(1,4)]
+
+```
+
+#### 13 carne_blanca_score
+
+```{r}
+# white_meet
+# 13 predimed.v1$carne_blanca_score: pels valors 1, 2 de PREDIMED_CARNE s'assignen els punts 1, 0 respectivament
+
+# consumeix mes carn blanca que vermella = yes = +1
+
+# [last_week_white_meat]
+
+
+white_meet_score <- enquesta_femta[,c(1,2, 51 )]
+
+
+
+
+
+# red_score <- red_score[,c(1,14)]
+
+white_meet_score$white_meet_score <- ifelse(white_meet_score$last_week_white_meat > red_score$last_week_red_meat, 1, 0)
+
+
+
+table(white_meet_score$white_meet_score)
+# 0    1 
+# 702 345 
+
+white_meet_score <- white_meet_score[,c(1,4)]
+
+
+
+
+```
+
+#### 14 sofrito_score
+
+```{r}
+# stir-fry (slow cook)
+
+# 14 predimed.v1$sofrito_score: pels valors 1, 2 de PREDIMED_VEGETALES s'assignen els punts 1, 0 respectivament
+
+# sofito con tomate, ajo, cebolla o puerro >= 2/week = +1 
+
+
+# NO DATA
+
+```
+
+
+
+#### predimed_cat
+
+```{r}
+# score
+# predimed.v1$predimed_score: aceite_grasa_score + aceite_oliva_score + verduras_score + fruta_score + carne_roja_score + mantequilla_score + bebidas_carb_score + vino_score + legumbres_score + pescado_score + reposteria_score + frutos_secos_score + carne_blanca_score + sofrito_score. Nomes es calcula si hi ha 10 o més valors vàlids.
+
+# predimed.v1$predimed_cat: pels intervals [0-5), [5-9), [9-Inf) de predimed_score s'assignen les categories 1, 2, 3 respectivament
+
+
+red_score <- red_score[,c(1,4)]
+
+table(identical(aceite_oliva_score$entity_id, vegetable_score$entity_id))
+
+predimed_score_fec <- merge(aceite_oliva_score, vegetable_score, by = "entity_id")
+predimed_score_fec <- merge(predimed_score_fec, fruit_score, by = "entity_id")
+predimed_score_fec <- merge(predimed_score_fec, red_score, by = "entity_id")
+# predimed_score_fec <- merge(predimed_score_fec, butter_score, by = "entity_id")
+predimed_score_fec <- merge(predimed_score_fec, carb_drinks_score, by = "entity_id")
+# predimed_score_fec <- merge(predimed_score_fec, wine_score, by = "entity_id")
+predimed_score_fec <- merge(predimed_score_fec, legumes_score, by = "entity_id")
+predimed_score_fec <- merge(predimed_score_fec, fish_score, by = "entity_id")
+predimed_score_fec <- merge(predimed_score_fec, bakery_score, by = "entity_id")
+predimed_score_fec <- merge(predimed_score_fec, dried_fruits_score, by = "entity_id")
+predimed_score_fec <- merge(predimed_score_fec, white_meet_score, by = "entity_id")
+# predimed_score_fec <- merge(predimed_score_fec, sofrito_score, by = "entity_id")
+
+
+
+predimed_score_fec$predimed_score_fec <- rowSums(predimed_score_fec[ , 2:11], na.rm = TRUE)
+table(predimed_score_fec$predimed_score_fec)
+
+# predimed.v1$predimed_cat: pels intervals [0-5), [5-9), [9-Inf) de predimed_score s'assignen les categories 1, 2, 3 respectivament
+# "1=low [0-5), 2=medium [5-9), 3=high" [9-Inf)
+
+
+predimed_score_fec <- predimed_score_fec %>%
+  mutate(predimed_cat = case_when(
+    predimed_score_fec >= 0 & predimed_score_fec < 5 ~ "low",
+    predimed_score_fec >= 5 & predimed_score_fec < 9 ~ "medium",
+    predimed_score_fec >= 9 ~ "high",
+    TRUE ~ NA_character_ # Opcional: manejar casos fora de rang
+  ))
+
+table(predimed_score_fec$predimed_cat)
+# high    low medium 
+#    4    764    567 
+
+# ATENCIO QUE FALTEN DADES
+
+predimed_score_fec <- predimed_score_fec[,c(1, 12:13)]
+
+colnames(predimed_score_fec) <- c("entity_id", "predimed_score_fec", "predimed_cat_fec" )
+```
+
+
+```{r}
+
+enquesta_femta
+
+table(identical(enquesta_femta$entity_id, predimed_score_fec$entity_id))
+
+
+enquesta_femta <- merge(enquesta_femta, predimed_score_fec, by= "entity_id")
+
+```
+
+### save
+
+```{r}
+
+saveRDS(enquesta_femta, "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/0_metadata_preprocessing/metadata_enquesta_femta_2024_10_25.rds")
+
+
+
+```
+
+
+################################
+# E) Calcul estacionalitat
+################################
+
+
+calculat: 2/4/2025
+
+```{r}
+
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC.rds")
+
+
+# dades presa mostra femta
+library(tidyverse)
+enquesta_femta <- read_csv("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/data/GCATMbEnquesta-FecalenqseqNM_DATA_2024-10-25.csv")
+
+
+
+
+# Convertir la columna 'fecal_date' a format Date
+enquesta_femta$fecal_date <- as.Date(enquesta_femta$fecal_date)
+
+
+# Crear una variable numèrica que representi el mes i dia (MMDD)
+enquesta_femta$month_day <- as.numeric(format(enquesta_femta$fecal_date, "%m%d"))
+
+# Assignar estacions basant-nos en les dates
+enquesta_femta$estacio <- ifelse(
+  enquesta_femta$month_day >= 1221 | enquesta_femta$month_day <= 320, "Winter",
+  ifelse(
+    enquesta_femta$month_day >= 321 & enquesta_femta$month_day <= 620, "Spring",
+    ifelse(
+      enquesta_femta$month_day >= 621 & enquesta_femta$month_day <= 922, "Summer",
+      ifelse(
+        enquesta_femta$month_day >= 923 & enquesta_femta$month_day <= 1220, "Autumn",
+        NA
+      )
+    )
+  )
+)
+# Comprovar el resultat
+head(enquesta_femta$estacio)
+
+
+
+enquesta_femta[, c(4,107:108)]
+table(enquesta_femta$estacio)
+
+
+# Autumn Spring Summer Winter 
+#    553      2    323    183
+
+
+
+```
+```{r}
+# save:
+sample_table <- data.frame(sample_data(phylo))
+sample_table$ID <- rownames(sample_table)
+
+
+table(rownames(sample_table) %in% enquesta_femta$id_icobiobanc )
+# TRUE 
+# 1299 
+
+
+enquesta_femta_sel <- enquesta_femta[, c(4,108)]
+
+sample_table2 <- merge(sample_table,enquesta_femta, by.x = "ID", by.y = "id_icobiobanc" , all.x =T)
+rownames(sample_table2) <- sample_table2$ID
+sample_table2
+
+
+sample_data(phylo) <- sample_table2
+
+saveRDS(phylo, "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC.rds")
+
+
+```
+

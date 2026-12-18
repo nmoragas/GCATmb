@@ -1,0 +1,456 @@
+---
+title: "Diversity analysis"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+# OBJECTIU
+
+5.2 – Chalson comorbity score + risk factors - en comptes del unhelthy score propi aplicar aquest score. 
+CCi puntuació poderada de 17 condicions mediques del 1 al 6. + afegir variables de factors de risk (obesitat, hipertensió, fumar, alcohol, sedentarisme, dieta)
+
+Paquet R que calclula aquest score: https://www.rdocumentation.org/packages/amscorer/versions/0.1.0/topics/cci
+
+En aquesta enllaç es detalla quins ítems ha d’incloure la taula.
+
+
+
+```{r include=FALSE}
+
+
+library(phyloseq)
+library(zCompositions)
+
+library(compositions)
+library(vegan)
+library(ecodist)
+library(microbiome)
+library(ggplot2)
+library(ggrepel)
+
+library(openxlsx)
+
+library(microViz)
+
+library(ggpubr)
+
+library(amscorer)
+
+
+#library(ALDEx2) no l'he pogut intalar
+```
+
+
+
+
+
+*################################*
+# 0 Càrrega de les dades  
+*################################*
+
+```{r}
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC_net.rds")
+
+sample_data <- readRDS("../4_diversity_analysis/covariates_diversity_all.rds")
+
+```
+
+
+
+*################################*
+# 1 Chalson 
+*################################*
+
+
+## 1.1 Preparar format taula
+
+```{r}
+# El paquet amscorer::cci() espera que tinguis una taula amb les 17 condicions mèdiques com a columnes binàries o amb valors que indiquin la gravetat (1-6). Per exemple:
+# 
+# patient_id	MI	CHF	PVD	...	AIDS
+# 1	2	0	1	...	0
+# 2	0	1	0	...	0
+
+
+
+#The data frame should contain the following CCI items:
+
+# age : Age - 3 age
+# mi : Myocardial infarction - 42 "Heart_attack_rv24"   
+# chf : Congestive heart failure
+# pvd : Peripheral vascular disease
+# cevd : Cerebrovascular accident with minor or no residua and transient ischemic attacks
+# dementia : Dementia
+# cpd : Chronic obstructive pulmonary disease
+# ctd : Connective tissue disease
+# pud : Peptic ulcer disease
+# liver_disease : Liver disease
+# diabetes_mellitus : Diabetes mellitus
+# hp : Hemiplegia
+# ckd : Moderate to severe Chronic kidney disease
+# solid_tumor : Solid tumor
+# leuk : Leukemia
+# lym : Lymphoma
+# aids : AIDS
+  
+  
+# EXEMPLE:  
+  # my_data <- data.frame(
+  # age = sample(30:90, n, replace = TRUE), # age
+  # mi = sample(0:1, n, replace = TRUE), # Myocardial infraction
+  # chf = sample(0:1, n, replace = TRUE), # Congestive heart failure
+  # pvd = sample(0:1, n, replace = TRUE), # preripheral vascular disease
+  # cevd = sample(0:1, n, replace = TRUE), # Cerebrovascular accident or Transient ischemic attack
+  # dementia = sample(0:1, n, replace = TRUE), # Dematia
+  # cpd = sample(0:1, n, replace = TRUE),# Chronic obstructive pulmonary disease
+  # ctd = sample(0:1, n, replace = TRUE),# Connective tissue disease
+  # pud = c(sample(0:1, (n-1), replace = TRUE) , NA), # peptide ulcer disease
+  # liver_disease = sample(0:2, n, replace = TRUE), #Liver disease(None,Mild,Moderate to severe)
+  # diabetes_mellitus = sample(0:2, n, replace = TRUE),#Diabetes(None,uncomplicated,End-organ)
+  # hp = sample(0:1, n, replace = TRUE), # Hemipledia
+  # ckd = sample(0:1, n, replace = TRUE), #Moderate to severe Chronic kidney disease
+  # solid_tumor = sample(0:2, n, replace = TRUE), #Solid tumor(None,Localized,Metastatic)
+  # leuk = sample(0:1, n, replace = TRUE), # Leukemia
+  # lym =  c(sample(0:1, (n-2), replace = TRUE) , c(NA , NA)), # Lymphoma
+  # aids = sample(0:1, n, replace = TRUE) ) # AIDS
+
+
+# Charlson Comorbidity	Teva variable	Núm. columna
+# Myocardial infarction (MI)	Heart_attack_rv24	42
+# Congestive heart failure (CHF)	(no trobo variable directa)	-
+# Peripheral vascular disease (PVD)	Cardiobascular_disease_rv24 (pot incloure PVD)	43
+# Cerebrovascular disease (Stroke)	Stroke_rv24	40
+# Dementia	(no trobo variable directa)	-
+# Chronic pulmonary disease	EPOC_rv24 / Asma_rv24 / Respiratory_diseases_rv24	51 / 52 / 53
+# Connective tissue disease / Rheumatic disease	Arthritis_rv24 / Lupus_fw24 / Psoriasis_rv24 / Autoimmune_diseases_rv24	45 / 44 / 46 / 47
+# Peptic ulcer disease	(no trobo variable directa)	-
+# Mild liver disease	(no trobo variable directa)	-
+# Diabetes without complications	Diabetes_rv24	32
+# Diabetes with end organ damage	Chron_rv ? (o altres)	34
+# Hemiplegia	(no trobo variable directa)	-
+# Moderate or severe renal disease	Chron_fw ?	39
+# Any tumor	cancer_rv24	52
+# Leukemia	(no trobo variable directa)	-
+# Lymphoma	(no trobo variable directa)	-
+# Moderate or severe liver disease	(no trobo variable directa)	-
+# Metastatic solid tumor	CRC_rv24	38
+# AIDS/HIV	(no trobo variable directa)	-
+
+
+n <- nrow(sample_data)
+
+# Crear el dataframe amb la estructura i noms del Charlson Index
+cci_ready <- data.frame(
+  age = sample_data$Age,  # o AgeGroup si vols categoritzar
+
+  # Cardiovascular
+  mi = sample_data$Heart_attack_rv24,                 # Myocardial infarction
+  chf = NA,                                                   # Congestive heart failure (no disponible)
+  pvd = sample_data$Cardiobascular_disease_rv24,      # Peripheral vascular disease
+  cevd = sample_data$Stroke_rv24,                     # Cerebrovascular disease
+  dementia = NA,                                              # No disponible
+
+  # Pulmonary
+  cpd = ifelse(sample_data$EPOC_rv24 == "Yes" |
+               sample_data$Asma_rv24 == "Yes" |
+               sample_data$Respiratory_diseases_rv24 == "Yes", "Yes", "No"), # Chronic pulmonary disease
+
+  # Connective tissue
+  ctd = ifelse(sample_data$Arthritis_rv24 == "Yes" |
+               sample_data$Lupus_fw24 == "Yes" |
+               sample_data$Psoriasis_rv24 == "Yes" |
+               sample_data$Autoimmune_diseases_rv24 == "Yes", "Yes", "No"),  # Connective tissue disease
+
+  # Gastrointestinal / liver
+  pud = NA,                     # Peptic ulcer disease no disponible
+  liver_disease = NA,            # HEPATITIS com a proxy de liver disease mild
+
+  # Metabolic
+  diabetes_mellitus = ifelse(sample_data$Diabetes_rv24 == "Yes", "Yes", "No"),  # Diabetes (simplificat)
+  
+  # Neurologic / renal
+  hp = NA,                      # Hemiplegia
+  ckd = NA,                     # Chronic kidney disease (no disponible)
+
+  # Oncologic
+  solid_tumor = ifelse(sample_data$CRC_rv24 == "Yes", "No", ifelse(sample_data$cancer_rv24 == "Yes", "Yes", "No")),
+  leuk = NA,                    # Leukemia
+  lym = NA,                     # Lymphoma
+  aids = NA                     # AIDS/HIV
+)
+
+
+# Assignar els rownames igual que sample_data
+rownames(cci_ready) <- rownames(sample_data)
+
+# Convertir totes les variables a numeric
+#  yes-1, no-0.
+
+cci_ready_num <- cci_ready %>%
+  mutate(across(
+    everything(),
+    ~ case_when(
+        . == "Yes" ~ 1,
+        . == "No"  ~ 0,
+        TRUE      ~ as.numeric(.)  # converteix els altres valors a numeric
+    )
+  ))
+
+
+
+
+
+
+```
+
+
+
+
+
+
+
+
+
+## 1.2 -  Calcular
+
+```{r}
+
+# Càlcul del Charlson Comorbidity Index ponderat
+cci_results <- cci(cci_ready_num, replace_na_with_zero = T)
+
+
+
+
+cci_results <- cci_results[,c(18:19)]
+
+saveRDS(cci_results, "cci_results.rds")
+
+```
+
+
+*################################*
+# 2 Afegir els risk factors 
+*################################*
+
+
+
+
+
+```{r}
+###############
+# RISK FACTORS:
+###############
+
+# RISK FACTORS:
+bmi 
+HTA_rv24
+Hypercholesterolemia_rv24
+Diabetes_rv24
+smoking_habit_rv 
+Alcohol_consumption 
+phyA_mets_week_rv
+diet_score_weighted
+
+
+
+# Seleccionar només factors de risc
+risk_factors <- sample_data[, c("bmi" , "HTA_rv24","Hypercholesterolemia_rv24", "Diabetes_rv24", "smoking_habit_rv" ,"Alcohol_consumption" , "phyA_mets_week_rv", "diet_score_weighted")] 
+
+
+```
+
+
+```{r}
+
+### -----------------------------
+### 2. CREAR RISK FACTOR SCORE
+### -----------------------------
+
+
+# [BMI - obesitat] 1 obesitat >30 / +0.5 sobrepes = 25 - 30
+
+# 3 ] <- "Overweight"
+# 4 ] <- "Obesity"
+
+risk_factors$BMI_score <- NA
+risk_factors$BMI_score[risk_factors$bmi == "Overweight"] <- 0.5
+risk_factors$BMI_score[risk_factors$bmi == "Obesity"] <- 1
+
+```
+
+```{r}
+# [[HTA] +1
+risk_factors$HTA_score <- NA
+risk_factors$HTA_score[risk_factors$HTA_rv24 == "Yes"] <- 1
+
+```
+
+
+
+```{r}
+
+############
+
+# [Hypercholesterolemias] +1
+risk_factors$hypercol_score <- NA
+risk_factors$hypercol_score[risk_factors$Hypercholesterolemia_rv24 == "Yes"] <- 1
+
+
+```
+
+
+```{r}
+# [Diabetes] +2
+risk_factors$Diabetes_score <- NA
+risk_factors$Diabetes_score[risk_factors$Diabetes_rv24 == "Yes"] <- 2
+```
+
+
+```{r}
+# [Smoking status]
+# 	current +1
+# 	former  +0.5
+
+risk_factors$Smoking_score <- NA
+risk_factors$Smoking_score[risk_factors$smoking_habit_rv == "smoker" ] <- 1
+risk_factors$Smoking_score[risk_factors$smoking_habit_rv == "ex-smoker" ] <- 0.5
+
+
+table(risk_factors$Smoking_score)
+
+```
+
+```{r}
+# [Alcohol consumption] 0 = 
+
+# current 1
+# former 0.5
+
+risk_factors$Alcohol_score <- NA
+risk_factors$Alcohol_score[risk_factors$Alcohol_consumption == "Former" ] <- 0.5
+risk_factors$Alcohol_score[risk_factors$Alcohol_consumption == "Current" ] <- 1
+
+
+table(risk_factors$Alcohol_score)
+
+```
+
+
+```{r}
+# [[activitat fisica] mets_semana - 
+    # inactive (<3.75 MET-h/week),  +1
+    # low volume (3.75–7.49 MET-h/week),  +0.5
+    # moderate volume (7.50~16.49 MET-h/week),  +0
+    # high volume (16.50~25.49 MET-h/week) +0
+    # very high volume (≥25.50 MET-h/week) +0
+
+summary(risk_factors$phyA_mets_week_rv) # no està clar que determina aquesta variable, ni si la seguent divisio esta bé
+    # inactive (<40 ),  +1
+    # llugera (>40 – 65),  +0.5
+    # moderate (>65 - 100 ),  +0
+    # high  (>100) +0
+    
+
+risk_factors$phy_act_score <- NA
+risk_factors$phy_act_score[risk_factors$phyA_mets_week_rv <= 40] <- 1
+risk_factors$phy_act_score[risk_factors$phyA_mets_week_rv > 40 & risk_factors$phyA_mets_week_rv <= 65] <- 0.5
+
+
+table(risk_factors$phy_act_score)
+```
+
+
+
+
+```{r}
+
+# dieta_score 
+summary(risk_factors$diet_score_weighted)
+     
+#  Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
+# -17.607   4.786   8.643   9.287  13.286  39.714 
+
+# Exemple amb un vector diet_score
+diet_score <- c(risk_factors$diet_score_weighted)  # Aquí poses les teves dades reals
+
+# Calcula els quartils
+quartils <- quantile(diet_score, probs = seq(0, 1, 0.25), na.rm = TRUE)
+
+# Crea variable categòrica per quartils
+diet_quartils <- cut(
+  diet_score,
+  breaks = quartils,
+  include.lowest = TRUE,
+  labels = c("Q1 (baix)", "Q2", "Q3", "Q4 (alt)")
+)
+
+# Mira la taula de freqüències
+table(diet_quartils)
+
+risk_factors$diet_score_weighted_categoric <- diet_quartils
+
+    
+
+risk_factors$diet_score <- NA
+risk_factors$diet_score[risk_factors$diet_score_weighted_categoric == "Q1 (baix)"] <- 1
+risk_factors$diet_score[risk_factors$diet_score_weighted_categoric == "Q2"  ] <- 0.5
+
+
+table(risk_factors$diet_score)
+risk_factors$diet_score_weighted_categoric <- NULL
+```
+
+
+```{r}
+###############
+risk_factors
+ colnames(risk_factors)
+
+# Risk score: suma simple de factors de risc
+RISK_SCORE <- rowSums(risk_factors[,c(9:16)], na.rm = TRUE)
+
+# Afegir al dataset
+table(identical(rownames(cci_results), rownames(sample_data)))
+cci_results
+cci_results$RISK_SCORE <- RISK_SCORE
+```
+
+
+
+```{r}
+
+### -----------------------------
+### 3. NORMALITZACIÓ (scale)
+### -----------------------------
+
+# Normalitzar CCI i RISK_SCORE
+cci_results$CCI_scaled <- as.numeric(scale(cci_results$cci_score))
+cci_results$RISK_scaled <- as.numeric(scale(cci_results$RISK_SCORE))
+
+
+### -----------------------------
+### 4. SCORE FINAL
+### -----------------------------
+cci_results$SCORE_FINAL <- cci_results$cci_score + cci_results$RISK_SCORE
+
+
+
+```
+
+
+
+
+
+
+```{r}
+saveRDS(cci_results, "cci_results.rds")
+```
+
+

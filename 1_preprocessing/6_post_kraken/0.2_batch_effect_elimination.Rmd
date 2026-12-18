@@ -1,0 +1,489 @@
+---
+title: "POST KRAKEN_0.2_batch_effect_elimination"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+
+
+*OBJECTIU* -> Després d'aplicar el pipline de shotgun (kraken+braken), s'ha de realitzar una sèrie de passos previs a l'anàlisis de diversitat. Inclou:
+
+
+  0 - previs.
+          a) Netejar taula (0 i modificació colnames)
+          b) ESTUDI COUNTS POST KRAKEN
+  
+  *0.2  batch effect elimination (durant estudi de diversitat s'ha vistq ue existeix un lleu batch effect, s'intenta corretgir a aquest punt)*
+  
+  1 - Normalització (genome lenght)
+  
+  2 - phyloseq object Creation:
+        Mínim ha de contenir:
+          1) taula abundància normalitzada per mida del genoma
+          2) taula taxonomia
+          3) metadadades (casos vs control)
+
+
+Diverses propostes a estudiar:   
+        
+- OPCIO 1
+Article ref: https://www.ncbi.nlm.nih.gov/pmc/articles/PMC9652764/
+Web aplicació metode: https://slfan2013.github.io/SERRF-online/#
+
+Other:
+r library: https://rdrr.io/github/MASHUOA/MassOmics/man/SERRF.html - no es pot instalar
+     
+Descartada perque no es tenen mostres QC
+
+
+- OPCIO 2 - Conditional Quantile Regression (ConQuR) 
+https://www.nature.com/articles/s41467-022-33071-9
+
+
+ConQuR permet que la distribució d'abundància dels taxa subjacents sigui diferent entre ells. Això vol dir que cada taxa pot tenir una distribució d'expressió que reflecteix la seva naturalesa biològica única.
+En lloc de fer coincidir les distribucions de les mostres amb una única distribució de referència, ConQuR modela les distribucions condicionals depenent de metadades com ara variables clíniques, ambientals o altres factors rellevants.
+
+ConQuR: Accepta que hi pot haver heterogeneïtat en la distribució d'abundància entre taxa.
+Paquet -  ConQuR : https://github.com/wdl2459/ConQuR
+Vignette: https://wdl2459.github.io/ConQuR/ConQuR.Vignette.html
+
+
+```{r}
+library(dplyr)
+library(tidyverse)
+library(vegan)
+library(coin)
+library(pheatmap)
+
+
+# devtools::install_github("wdl2459/ConQuR")
+library(ConQuR)
+library(doParallel)
+```
+
+
+  
+
+####################
+#   0 LOAD DATA
+####################
+
+
+
+```{r}
+# Transformar df resultats kraken a matriu on: columnes especies - files pacients
+
+# load data
+species_kraken <- read.table("0_bracken_abundance_species_mpa_net.txt", header = T, sep = "\t", check.names = FALSE)
+
+
+# extracció sp
+species_kraken$species <- sub(".*s__([^|]+).*", "s__\\1", rownames(species_kraken))
+
+
+
+# Guardar llinatge i espècies en un df a part, per recuperar llinatge a posteriori
+kraken_llinatge_especie <- data.frame(Lineage = rownames(species_kraken), species = species_kraken$species)
+
+
+
+# eliminar llinatge del df principal
+rownames(species_kraken) <- species_kraken$species
+species_kraken$species <- NULL
+
+
+```
+
+
+########################
+#   1 Data preparation
+########################
+
+```{r}
+# TAULA TAX
+
+#samples- orw / taxa - col
+tax_table <- as.data.frame(t(species_kraken))
+
+tax_table
+
+
+```
+
+```{r}
+# preparació ID batch - factor
+
+# batch
+id_mostres1 <- read.table("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/1r_enviament_2024_02_19/primer_enviement_mostres_seq_ID.txt")
+id_mostres1$batch <- c("batch1")
+
+id_mostres1$V1 <- gsub("C", "", id_mostres1$V1)
+id_mostres1$V1 <- gsub("B", "", id_mostres1$V1)
+
+id_mostres2 <- read.table("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/2n_enviament_2024-04-15/segon_enviement_mostres_seq_ID.txt")
+id_mostres2$batch <- c("batch2")
+
+id_mostres2$V2 <- gsub("B_1.fq.gz", "", id_mostres2$V2)
+id_mostres2$V1 <- NULL
+colnames(id_mostres2) <- c("V1","batch")
+
+id_mostres <- rbind(id_mostres1, id_mostres2)
+
+sample_order <- rownames(tax_table)
+
+
+
+# ID BATCH
+
+## select GCATmb patients:
+
+table(id_mostres$V1 %in% rownames(tax_table))
+
+## ordenar
+identical(id_mostres$V1 , rownames(tax_table))
+id_mostres <- id_mostres[match(rownames(tax_table), id_mostres$V1),]
+
+identical(id_mostres$V1, rownames(tax_table))
+
+
+
+batch_id <- as.factor(id_mostres$batch)
+```
+
+```{r}
+# preparació covariables: - data frame 
+metadata_SCD_2024_ps <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/0_metadata_preprocessing/metadata_SCD_2024_ps.rds")
+
+metadata_SCD_2024_ps$id_icobiobanc <- as.character(metadata_SCD_2024_ps$id_icobiobanc )
+
+table(metadata_SCD_2024_ps$id_icobiobanc %in% rownames(tax_table) )
+metadata_SCD_2024_ps <- metadata_SCD_2024_ps[match(rownames(tax_table) ,metadata_SCD_2024_ps$id_icobiobanc ),]
+
+identical(metadata_SCD_2024_ps$id_icobiobanc , rownames(tax_table))
+
+
+# edat, sexe, Geografic Origen, Ethnicity
+colnames(metadata_SCD_2024_ps)
+covariates <- metadata_SCD_2024_ps[,c(3:4)]
+covariates
+
+
+
+```
+
+#########################
+#   2 APLICACIO ConQuR 
+#########################
+
+
+```{r}
+
+options(warn=-1)
+taxa_corrected1 = ConQuR(tax_tab=tax_table, batchid=batch_id, covariates=covariates, batch_ref="batch1",num_core = 20  )
+
+
+
+saveRDS(taxa_corrected1, "0.2_taxa_corrected.rds")
+as.data.frame(taxa_corrected1)
+```
+
+
+
+#########################
+#   3 COMPROVACIONS
+#########################
+
+
+## zeros
+
+```{r}
+df1 <- as.data.frame(tax_table) 
+df2 <- as.data.frame(taxa_corrected1)
+
+# Verifiquem si tots els zeros de df1 també són zeros a df2
+zero_comparison <- (df1 == 0) & (df2 == 0)
+
+# Comprovem si tots els zeros de df1 són també zeros a df2
+if(all((df1 == 0) == zero_comparison)) {
+  print("Tots els zeros de df1 també són zeros a df2.")
+} else {
+  print("No tots els zeros de df1 són zeros a df2.")
+  
+  # Mostrem les posicions on df1 té zero però df2 no
+  discrepant_positions <- which((df1 == 0) & (df2 != 0), arr.ind = TRUE)
+  #print("Posicions on df1 té zero però df2 no:")
+  #print(discrepant_positions)
+  
+  # Comptem el nombre total de zeros a df1 que no estan a df2
+  num_discrepancies <- nrow(discrepant_positions)
+  print(paste("Nombre total de zeros a df1 que no estan a df2:", num_discrepancies))
+}
+
+
+# "Nombre total de zeros a df1 que no estan a df2: 4260"
+
+sum(df1 == 0)
+# 1.532.753
+
+sum(df2 == 0)
+# 1.546.318
+
+
+
+
+# substitir els no 0 de df2 que si a df1
+# Substituir els valors de df2 amb zeros on df1 també té un zero
+df2[df1 == 0 & df2 != 0] <- 0
+
+
+
+# Verifiquem si tots els zeros de df1 també són zeros a df2
+zero_comparison <- (df1 == 0) & (df2 == 0)
+
+# Comprovem si tots els zeros de df1 són també zeros a df2
+if(all((df1 == 0) == zero_comparison)) {
+  print("Tots els zeros de df1 també són zeros a df2.")
+} else {
+  print("No tots els zeros de df1 són zeros a df2.")
+  
+  # Mostrem les posicions on df1 té zero però df2 no
+  discrepant_positions <- which((df1 == 0) & (df2 != 0), arr.ind = TRUE)
+  #print("Posicions on df1 té zero però df2 no:")
+  #print(discrepant_positions)
+  
+  # Comptem el nombre total de zeros a df1 que no estan a df2
+  num_discrepancies <- nrow(discrepant_positions)
+  print(paste("Nombre total de zeros a df1 que no estan a df2:", num_discrepancies))
+}
+
+
+# ok
+
+
+
+saveRDS(taxa_corrected1, "0.2_taxa_corrected.rds")
+```
+## Distribució
+
+```{r}
+# PCA plot
+par(mfrow=c(1, 2))
+
+Plot_PCoA(TAX=tax_table, factor=batch_id, main="Before Correction, Bray-Curtis")
+Plot_PCoA(TAX=taxa_corrected1, factor=batch_id, main="ConQuR (Default), Bray-Curtis")
+
+
+```
+
+```{r}
+# BEFORE
+
+
+
+# Calcular la matriu de distància Bray-Curtis.  mostres a files i espècies a columnes.
+dist_matrix <- vegdist(tax_table, method = "bray")
+
+
+#PERMANOVA pvalue:
+adonis_result <- adonis2(dist_matrix ~ as.factor(batch_id))
+p_value <-  adonis_result$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(dist_matrix, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      batch_id = batch_id)
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "lightgrey" ,"#a39dbf"  )
+
+# Pas 4: Crear el gràfic amb ggplot2
+before <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = batch_id)) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "Before Correction, Bray-Curtis",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -0.3, y = 0.5, 
+           label = paste("p-value:", round(p_value, 3)), 
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+  
+jpeg(paste0("0.2_PCA_before_correction_batch.jpeg"),width=6,height=5,units="in",res=300)
+before
+dev.off()    
+      
+  
+```
+
+```{r}
+# AFTER
+# Calcular la matriu de distància Bray-Curtis.  mostres a files i espècies a columnes.
+dist_matrix_cor <- vegdist(taxa_corrected1, method = "bray")
+
+
+#PERMANOVA pvalue:
+adonis_result_cor <- adonis2(dist_matrix_cor ~ as.factor(batch_id))
+p_value_cor <-  adonis_result_cor$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result_cor <- cmdscale(dist_matrix_cor, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df_cor <- data.frame(PCoA1 = pcoa_result_cor$points[,1],
+                      PCoA2 = pcoa_result_cor$points[,2],
+                      batch_id = batch_id)
+
+## Proportion of variation captured by each eigen vector
+explained_var_cor <- round(((pcoa_result_cor$eig)/sum(pcoa_result_cor$eig))*100,2)
+
+
+
+colors <- c( "lightgrey" ,"#a39dbf"  )
+
+# Pas 4: Crear el gràfic amb ggplot2
+after <- ggplot(pcoa_df_cor, aes(x = PCoA1, y = PCoA2, color = batch_id)) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "After Correction, Bray-Curtis",
+    x = paste0("PC1 - ", round(explained_var_cor[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var_cor[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -0.3, y = 0.5, 
+           label = paste("p-value:", round(p_value_cor, 3)), 
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+  
+jpeg(paste0("0.2_PCA_after_correction_batch.jpeg"),width=6,height=5,units="in",res=300)
+after
+dev.off()
+      
+  
+```
+
+
+```{r}
+# AFTER 0
+# Calcular la matriu de distància Bray-Curtis.  mostres a files i espècies a columnes.
+dist_matrix_cor <- vegdist(df2, method = "bray")
+
+
+#PERMANOVA pvalue:
+adonis_result_cor <- adonis2(dist_matrix_cor ~ as.factor(batch_id))
+p_value_cor <-  adonis_result_cor$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result_cor <- cmdscale(dist_matrix_cor, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df_cor <- data.frame(PCoA1 = pcoa_result_cor$points[,1],
+                      PCoA2 = pcoa_result_cor$points[,2],
+                      batch_id = batch_id)
+
+## Proportion of variation captured by each eigen vector
+explained_var_cor <- round(((pcoa_result_cor$eig)/sum(pcoa_result_cor$eig))*100,2)
+
+
+
+colors <- c( "lightgrey" ,"#a39dbf"  )
+
+# Pas 4: Crear el gràfic amb ggplot2
+after <- ggplot(pcoa_df_cor, aes(x = PCoA1, y = PCoA2, color = batch_id)) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "After Correction, Bray-Curtis",
+    x = paste0("PC1 - ", round(explained_var_cor[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var_cor[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -0.3, y = 0.5, 
+           label = paste("p-value:", round(p_value_cor, 3)), 
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+  
+jpeg(paste0("0.2_PCA_after_correction_0_batch.jpeg"),width=6,height=5,units="in",res=300)
+after
+dev.off()
+      
+  
+```
+####################
+#   4 SAVE DATA
+####################
+
+
+```{r}
+df2 <- t(df2)
+
+table(rownames(df2) %in% kraken_llinatge_especie$species)
+identical(rownames(df2) , kraken_llinatge_especie$species)
+          
+rownames(df2) <- c(kraken_llinatge_especie$Lineage)       
+
+
+
+
+saveRDS(df2, "0.2_taxa_corrected_0.rds")
+
+
+
+```
+
+
+
+

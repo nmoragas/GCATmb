@@ -1,0 +1,3910 @@
+---
+title: "Diversity analysis"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+
+# ÍNDEX
+
+# Llibreries
+
+```{r include=FALSE}
+
+
+library(phyloseq)
+library(zCompositions)
+
+library(compositions)
+library(vegan)
+library(ecodist)
+library(microbiome)
+library(ggplot2)
+library(ggrepel)
+library(RVAideMemoire)
+library(reshape2)
+```
+
+
+
+```{r}
+## Declaració de funcions
+
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_functions.R") # Linear
+#source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_similarity.R")
+#source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_pca.R") # PCA
+#source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/normalization.R") # filter_matrix
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/importancies.R") # objecte labcolor i name no presents
+
+
+```
+
+
+
+```{r}
+
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis")
+
+# colours
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+colour <- c( "lightgrey", "#a39dbf") 
+```
+
+
+
+################################
+# Càrrega de les dades  
+################################
+
+
+## for alpha diversity
+
+
+```{r}
+# rarefracted data:
+
+data_dir <- "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/0_rarefaction/"
+
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_phylum.rds"))
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_family.rds"))
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_genus.rds"))
+
+abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_BEC_specie.rds"))
+
+
+```
+
+
+
+
+## for beta diversity
+```{r}
+# load data
+
+# clr_abund<- readRDS("0_data_transformation/clr_phylum.rds")
+# clr_abund<-readRDS("0_data_transformation/clr_family.rds")
+# clr_abund<-readRDS("0_data_transformation/clr_genus.rds")
+
+
+clr_abund<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/clr_species_BEC.rds")
+
+
+```
+
+
+
+## metadata
+
+```{r}
+covariates_sel <- readRDS("covariates_diversity_all.rds")
+covariates_wm <- readRDS("covariates_diversity_wm.rds")
+```
+
+
+
+################################
+# DATA PREPARATION
+################################
+
+
+```{r}
+
+# VARIABLES
+covariates <- data.frame(sample_data(abund_rare))
+
+
+## METADATA all
+
+table(rownames(covariates_sel)  %in% rownames(covariates))
+identical(rownames(covariates_sel) , rownames(covariates))
+
+
+
+
+```
+
+
+
+## variable selection
+
+```{r}
+
+matrix_of_coefficients_merge <- readRDS( "matrix_alfa_coefficients.rds")
+var_sel_alfa <- matrix_of_coefficients_merge[matrix_of_coefficients_merge$shannon_coef_pvalue <0.05 | matrix_of_coefficients_merge$chao_coef_pvalue < 0.05,]
+var_sel_alfa <- rownames(var_sel_alfa)
+
+
+
+matrix_permanova <- readRDS("result_beta_R2_BEC_sp.rds")
+var_sel_beta <-matrix_permanova[matrix_permanova$p_values <0.05,]
+var_sel_beta <- var_sel_beta$Variable
+
+
+var_sel <- c(var_sel_alfa, var_sel_beta)
+unique(var_sel)
+```
+
+## data preparation
+
+```{r}
+# 1 - alpha diversity indeces
+abund <- t(otu_table(abund_rare))
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+
+```
+
+```{r}
+# BETA DIVERSITY - heatmap
+
+# 1 - calcul beta diversity - eucleadean distance 
+clr_dist <- vegan::vegdist(clr_abund, method = "euclidean") 
+```
+
+
+
+#####################################################################
+#         1_Antibiotics
+#####################################################################
+
+
+
+## a) alpha diversity
+
+```{r}
+
+# ALPHA DIVERSITY - heatmap
+
+
+
+
+
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$antibiotic, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value
+
+  kruskal.test(shannon ~ var, data) #non-parametric version of anova, two or more groups
+  
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value
+
+  kruskal.test(Chao ~ var, data) #non-parametric version of anova, two or more groups
+  
+
+
+```
+
+
+```{r}
+#################################### a borrar?
+matrix_of_coefficients <- data_frame()
+
+## matriu de coefficients
+matrix_of_coefficients <- rbind(matrix_of_coefficients, data.frame(
+  variable = var_name,
+  shannon_coef = coef_shannon$`fit_shannon$coefficients`,
+  shannon_coef_pvalue = pvalue_coef_shannon$`Pr(>|t|)`,
+  chao_coef = coef_chao$`fit_chao$coefficients[2]`,
+    chao_coef_pvalue = pvalue_coef_chao$`Pr(>|t|)`
+))
+
+
+
+
+matrix_of_coefficients$shannon_coef_pvalue <- format(matrix_of_coefficients$shannon_coef_pvalue, scientific = FALSE)
+matrix_of_coefficients$chao_coef_pvalue <- format(matrix_of_coefficients$chao_coef_pvalue, scientific = FALSE)
+
+matrix_of_coefficients
+```
+
+
+
+```{r }
+### shanon
+covariates_sel$antibiotic <- factor(covariates_sel$antibiotic, levels = c("No", "Yes"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$antibiotic )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+my_comparisons <- list( c("No", "Yes") )
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_index_antibiotics.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_shan, x = "target", y = "shannon",
+          color = "target", palette = c( "grey", "#a39dbf") ,
+          title = "Antibiotics Shannon diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 6.5)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+```{r fig.height=3, fig.width=4}
+### chao
+covariates_sel$antibiotic <- factor(covariates_sel$antibiotic, levels = c("No", "Yes"))
+
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$antibiotic )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+my_comparisons <- list( c("No", "Yes") )
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_index_antibiotics.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_chao, x = "target", y = "chao",
+          color = "target", palette = c( "grey", "#a39dbf"),
+          title = "Antibiotics Chao1 diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4000)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+                   axis.line = element_line(color = "black", size = 0.5),
+        
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$antibiotic) ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$antibiotic,nperm=1000, p.method = "fdr")
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+
+```
+
+
+
+```{r}
+
+
+################################################## a borrar
+
+# res_perma <- pairwise.perm.manova(clr_dist, covariates2$Smoking_status,nperm=1000, p.method = "fdr")
+
+matrix_permanova <- rbind(matrix_permanova,data.frame(
+  Variable = var_name,
+  R2_adonis = data.frame(R2= res_adonis$R2[1]),
+  p_values_adonis = data.frame(p_values = res_adonis$`Pr(>F)`[1])
+))
+
+
+
+matrix_permanova
+#saveRDS(matrix_permanova, "result_beta_R2_sp.rds")
+
+
+matrix_permanova <- matrix_permanova[order(matrix_permanova$R2), ]
+```
+
+
+
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$antibiotic
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "lightgrey" ,"#a39dbf"  )
+
+# Pas 4: Crear el gràfic amb ggplot2
+jpeg(paste0("figures/2_PCA_beta_diversity_antibiotics.jpeg"),width=6,height=5,units="in",res=300)
+ ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Antibiotics - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+dev.off()
+
+
+
+
+```
+
+
+
+
+#####################################################################
+#         2_Antibiotics last month
+#####################################################################
+
+
+```{r}
+
+metadata_feces <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/0_metadata_preprocessing/metadata_enquesta_femta_2024_10_25.rds")
+
+
+
+metadata_feces
+# 1 No
+# 2 Este último mes
+# 3 En los últimos dos meses
+# 4 En los últimos tres meses
+
+
+metadata_feces$abx_last_mth <- NA
+metadata_feces$abx_last_mth[metadata_feces$oral_antibiotic == 1 |  metadata_feces$antibiotic_injection == 1] <- "No"
+metadata_feces$abx_last_mth[metadata_feces$oral_antibiotic >= 3 |  metadata_feces$antibiotic_injection >= 3] <- "abx_>1"
+metadata_feces$abx_last_mth[metadata_feces$oral_antibiotic == 2 |  metadata_feces$antibiotic_injection == 2] <- "abx_<1mnth"
+
+table(metadata_feces$abx_last_mth)
+# abx_<1mnth     abx_>1         No 
+#         61         76        890 
+```
+
+
+
+## a) alpha diversity
+
+```{r}
+
+# ALPHA DIVERSITY - heatmap
+
+table(identical(rownames(clr_abund),rownames(metadata_feces) ))
+
+
+
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = metadata_feces$abx_last_mth, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  kruskal.test(shannon ~ var, data) #non-parametric version of anova, two or more groups
+  
+  
+
+  kruskal.test(Chao ~ var, data) #non-parametric version of anova, two or more groups
+  
+
+
+```
+
+
+```{r }
+### shanon
+
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=metadata_feces$abx_last_mth )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+my_comparisons <- list( c("No", "abx_<1mnth"), c("No", "abx_>1") , c("abx_<1mnth", "abx_>1") )
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_index_antibiotics.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_shan, x = "target", y = "shannon",
+          color = "target", palette = c( "grey", "#a39dbf","#241c47" ) ,
+          title = "Antibiotics Shannon diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 6.5)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+```{r }
+### chao
+
+
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=metadata_feces$abx_last_mth )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+my_comparisons <- list( c("No", "abx_<1mnth"), c("No", "abx_>1") , c("abx_<1mnth", "abx_>1") )
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_index_antibiotics.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_chao, x = "target", y = "chao",
+          color = "target", palette = c( "grey", "#a39dbf","#241c47" ),
+          title = "Antibiotics Chao1 diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4000)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+                   axis.line = element_line(color = "black", size = 0.5),
+        
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(metadata_feces$abx_last_mth) ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, metadata_feces$abx_last_mth,nperm=1000, p.method = "fdr")
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+
+```
+
+
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = metadata_feces$abx_last_mth
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "#241c47" , "#a39dbf", "grey")
+
+# Pas 4: Crear el gràfic amb ggplot2
+#jpeg(paste0("figures/2_PCA_beta_diversity_antibiotics.jpeg"),width=6,height=5,units="in",res=300)
+ ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Antibiotics - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+#dev.off()
+
+
+
+ 
+
+```
+
+
+
+
+
+
+
+
+
+#####################################################################
+#         3_BMI
+#####################################################################
+
+
+
+## a) alpha diversity
+
+```{r}
+
+# ALPHA DIVERSITY - heatmap
+# 1=underweight,2=normal weight,3=overweight,4=obesity
+
+covariates_sel$BMI[covariates_sel$BMI == 1 ] <- "Underweight"
+covariates_sel$BMI[covariates_sel$BMI == 2 ] <- "Normal"
+covariates_sel$BMI[covariates_sel$BMI == 3 ] <- "Overweight"
+covariates_sel$BMI[covariates_sel$BMI == 4 ] <- "Obesity"
+
+table(covariates_sel$BMI)
+
+
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$BMI, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  # wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  # p_value_shannon <- wilcox_result_shan$p.value
+
+  kruskal.test(shannon ~ var, data) #non-parametric version of anova, two or more groups
+  
+  # Wilcoxon test per Chao1
+  # wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  # p_value_chao <- wilcox_result_chao$p.value
+
+  kruskal.test(Chao ~ var, data) #non-parametric version of anova, two or more groups
+  
+
+
+```
+
+
+```{r }
+### shanon
+covariates_sel$BMI <- factor(covariates_sel$BMI, levels = c("Underweight", "Normal", "Overweight",  "Obesity"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$BMI )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+my_comparisons <- list( c("Underweight", "Normal") , c("Underweight", "Overweight"), c("Underweight", "Obesity"), c("Normal", "Overweight"), c("Normal", "Obesity"), c("Overweight", "Obesity"))
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_BMI.jpeg"),width=5,height=4,units="in",res=300)
+ggboxplot(df_alfa_shan, x = "target", y = "shannon",
+          color = "target", palette = c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" ) ,
+      
+            title = "BMI Shannon diversity")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 7.5)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+```{r }
+### chao
+covariates_sel$BMI <- factor(covariates_sel$BMI, levels = c("Underweight", "Normal", "Overweight",  "Obesity"))
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$BMI )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+my_comparisons <- list( c("Underweight", "Normal") , c("Underweight", "Overweight"), c("Underweight", "Obesity"), c("Normal", "Overweight"), c("Normal", "Obesity"), c("Overweight", "Obesity"))
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_BMI.jpeg"),width=5,height=4,units="in",res=300)
+ggboxplot(df_alfa_chao, x = "target", y = "chao",
+          color = "target", palette = c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" ),
+          title = "Antibiotics Chao1 diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 5000)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+                   axis.line = element_line(color = "black", size = 0.5),
+        
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$BMI) ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+# [1] 1e-04
+
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$BMI,nperm=9999, p.method = "fdr")
+permanova
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+#           Underweight Normal Overweight
+# Normal     0.8574      -      -         
+# Overweight 0.8225      0.0012 -         
+# Obesity    0.6759      0.0006 0.0040
+
+
+```
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$BMI
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+jpeg(paste0("figures/2_PCA_beta_diversity_BMI.jpeg"),width=6,height=4,units="in",res=300)
+ ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA BMI - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+dev.off()
+
+
+
+
+```
+
+
+"Exposome_urbanization" 
+
+#         4_Exposome_urbanization
+#####################################################################
+
+
+
+## a) alpha diversity
+
+```{r}
+
+
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$Exposome_urbanization, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  # wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  # p_value_shannon <- wilcox_result_shan$p.value
+
+  kruskal.test(shannon ~ var, data) #non-parametric version of anova, two or more groups
+  
+#   	Kruskal-Wallis rank sum test
+# 
+# data:  shannon by var
+# Kruskal-Wallis chi-squared = 5.9708, df = 2, p-value = 0.05052
+#   
+  
+  # Wilcoxon test per Chao1
+  # wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  # p_value_chao <- wilcox_result_chao$p.value
+
+  kruskal.test(Chao ~ var, data) #non-parametric version of anova, two or more groups
+  
+# Kruskal-Wallis rank sum test
+# 
+# data:  Chao by var
+# Kruskal-Wallis chi-squared = 3.6242, df = 2, p-value = 0.1633
+
+
+```
+
+
+```{r }
+### shanon
+covariates_sel$Exposome_urbanization <- factor(covariates_sel$Exposome_urbanization, levels = c("Rural_areas", "Semidense_area", "Cities"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$Exposome_urbanization )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+my_comparisons <- list( c("Rural_areas", "Semidense_area") , c("Rural_areas", "Cities"),  c("Semidense_area", "Cities")  )
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_Exposome_urbanization.jpeg"),width=5,height=4,units="in",res=300)
+ggboxplot(df_alfa_shan, x = "target", y = "shannon",
+          color = "target", palette = c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" ) ,
+      
+            title = "Exposome_urbanization Shannon diversity")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 7)   +
+  theme(axis.text.x = element_text(size = 13),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+```{r }
+### chao
+covariates_sel$Exposome_urbanization <- factor(covariates_sel$Exposome_urbanization, levels = c("Rural_areas", "Semidense_area", "Cities"))
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$Exposome_urbanization )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+my_comparisons <- list( c("Rural_areas", "Semidense_area") , c("Rural_areas", "Cities"),  c("Semidense_area", "Cities")  )
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_Exposome_urbanization.jpeg"),width=5,height=4,units="in",res=300)
+ggboxplot(df_alfa_chao, x = "target", y = "chao",
+          color = "target", palette = c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" ),
+          title = "Exposome urbanization Chao1 diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4500)   +
+  theme(axis.text.x = element_text(size = 13),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+                   axis.line = element_line(color = "black", size = 0.5),
+        
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$Exposome_urbanization) ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+# [1] 0.373
+
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$Exposome_urbanization,nperm=9999, p.method = "fdr")
+permanova
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+```
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$Exposome_urbanization
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+jpeg(paste0("figures/2_PCA_beta_diversity_Exposome_urbanization.jpeg"),width=6,height=4,units="in",res=300)
+ ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Exposome_urbanization - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+dev.off()
+
+
+
+
+```
+
+""    
+
+
+#####################################################################
+#         5_smoking_habit_rv
+#####################################################################
+
+
+
+## a) alpha diversity
+
+```{r}
+
+
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$smoking_habit_rv, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  # wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  # p_value_shannon <- wilcox_result_shan$p.value
+
+  kruskal.test(shannon ~ var, data) #non-parametric version of anova, two or more groups
+  
+#   	Kruskal-Wallis rank sum test
+# 
+# data:  shannon by var
+# Kruskal-Wallis chi-squared = 8.4567, df = 2, p-value = 0.01458
+#   
+  
+  # Wilcoxon test per Chao1
+  # wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  # p_value_chao <- wilcox_result_chao$p.value
+
+  kruskal.test(Chao ~ var, data) #non-parametric version of anova, two or more groups
+  
+# Kruskal-Wallis rank sum test
+# 
+# data:  Chao by var
+# Kruskal-Wallis chi-squared = 14.311, df = 2, p-value = 0.0007805
+
+
+```
+
+
+```{r }
+### shanon
+covariates_sel$smoking_habit_rv <- factor(covariates_sel$smoking_habit_rv, levels = c("non smoker", "ex-smoker", "smoker"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$smoking_habit_rv )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+my_comparisons <- list( c("non smoker", "ex-smoker") , c("non smoker", "smoker"),  c("ex-smoker", "smoker")  )
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_smoking_habit_rv.jpeg"),width=5,height=4,units="in",res=300)
+ggboxplot(df_alfa_shan, x = "target", y = "shannon",
+          color = "target", palette = c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" ) ,
+      
+            title = "Smoking habit Shannon diversity")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 7)   +
+  theme(axis.text.x = element_text(size = 13),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+```{r }
+### chao
+covariates_sel$smoking_habit_rv <- factor(covariates_sel$smoking_habit_rv, levels = c("non smoker", "ex-smoker", "smoker"))
+
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$smoking_habit_rv )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+my_comparisons <- list( c("non smoker", "ex-smoker") , c("non smoker", "smoker"),  c("ex-smoker", "smoker")  )
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_smoking_habit_rv.jpeg"),width=5,height=4,units="in",res=300)
+ggboxplot(df_alfa_chao, x = "target", y = "chao",
+          color = "target", palette = c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" ),
+          title = "Smoking habit Chao1 diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4500)   +
+  theme(axis.text.x = element_text(size = 13),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+                   axis.line = element_line(color = "black", size = 0.5),
+        
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$smoking_habit_rv) ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+# [1] 1e-04
+
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$smoking_habit_rv,nperm=9999, p.method = "fdr")
+permanova
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+```
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$smoking_habit_rv
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+jpeg(paste0("figures/2_PCA_beta_diversity_smoking_habit_rv.jpeg"),width=6,height=4,units="in",res=300)
+ ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Smoking habit - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+dev.off()
+
+
+
+
+```
+
+  
+
+
+
+
+
+
+#####################################################################
+#         6_Dieta - predimed_score_fec
+#####################################################################
+
+"predimed_score_fec" (1 week before)  "predimed_cat_fec"      -> eliminar  "predimed_cat_fec"
+
+## a) alpha diversity
+
+```{r}
+
+
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$predimed_score_fec, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  shan_pv<- kruskal.test(shannon ~ var, data) #non-parametric version of anova, two or more groups
+   shan_pv <- shan_pv$p.value
+   # [1] 0.1723349  
+  
+
+  
+  # Wilcoxon test per Chao1
+   chao_pv<-kruskal.test(Chao ~ var, data) #non-parametric version of anova, two or more groups
+  chao_pv <- chao_pv$p.value
+  # 1] 0.9307173
+
+```
+
+
+
+
+```{r }
+### shanon
+#covariates_sel$predimed_score_fec <- factor(covariates_sel$predimed_score_fec, levels = c("non smoker", "ex-smoker", "smoker"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$predimed_score_fec )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+#my_comparisons <- list( c("non smoker", "ex-smoker") , c("non smoker", "smoker"),  c("ex-smoker", "smoker")  )
+
+model <- lm(shannon ~ target, data = df_alfa_shan)
+coefs <- coef(model)
+summary_model <- summary(model)
+r_squared <- summary_model$r.squared
+
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_dieta_1week_feces.jpeg"),width=5,height=4,units="in",res=300)
+ggplot(df_alfa_shan, aes(x = factor(target), y = shannon, group = target, fill = factor(target))) +  
+  geom_boxplot(alpha = 0.7) +  
+  geom_abline(intercept = coefs[1], slope = coefs[2], color = "#692a34", size = 1) +
+  scale_fill_manual(values = colors) +  # Aplica els colors definits
+  theme_classic() +
+  ggtitle("Mediterranean diet 1 week Shannon diversity") + 
+  annotate("text", x = 2, y = 5.5,  # Canvia la posició segons necessiti
+           label = paste("R^2 =", round(r_squared, 4)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  annotate("text", x =3, y = 5.8,
+           label = paste("Kruskal-Wallis p-value:", round(shan_pv, 4)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  theme(axis.text.x = element_text(size = 13),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        legend.position = "none", 
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank())
+dev.off()
+
+
+
+
+
+```
+
+
+```{r }
+### chao
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$predimed_score_fec )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+
+
+model <- lm(chao ~ target, data = df_alfa_chao)
+coefs <- coef(model)
+summary_model <- summary(model)
+r_squared <- summary_model$r.squared
+
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_dieta_1week_feces.jpeg"),width=5,height=4,units="in",res=300)
+ggplot(df_alfa_chao, aes(x = factor(target), y = chao, group = target, fill = factor(target))) +  
+  geom_boxplot(alpha = 0.7) +  
+  geom_abline(intercept = coefs[1], slope = coefs[2], color = "#692a34", size = 1) +
+  scale_fill_manual(values = colors) +  # Aplica els colors definits
+  theme_classic() +
+  ggtitle("Mediterranean Diet 1 week Chao diversity") + 
+  annotate("text", x = 2, y = 3500,  # Canvia la posició segons necessiti
+           label = paste("R^2 =", round(r_squared, 4)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  annotate("text", x =3, y = 3600,
+           label = paste("Kruskal-Wallis p-value:", round(shan_pv, 4)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  theme(axis.text.x = element_text(size = 13),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        legend.position = "none", 
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank())
+dev.off()
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$predimed_score_fec) ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+# [1] 1e-04
+
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$predimed_score_fec,nperm=9999, p.method = "fdr")
+permanova
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+```
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$predimed_score_fec
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+pcoa_df <- pcoa_df[order(pcoa_df$var), ]
+# pcoa_df <- pcoa_df[order(pcoa_df$var, decreasing = TRUE), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "grey", "#a39dbf", "#D9AD29FF", "#6658a3" , "#241c47","salmon3", "#E37E00FF" , "#504580" , "lightgrey", "salmon")
+
+# Pas 4: Crear el gràfic amb ggplot2
+jpeg(paste0("figures/2_PCA_beta_diversity_predimed_score_fec.jpeg"),width=6,height=4,units="in",res=300)
+
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var)) +
+  geom_point(size = 4) + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 4.5, limits = c(0, 9), breaks = c(0, 3, 6, 9) )+# Gradient de color: blau a vermell
+  labs(
+    title = "Diet score 1 week",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Diet\nscore"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 15, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 5)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")
+
+
+
+
+dev.off()
+
+
+
+
+
+```
+
+
+#####################################################################
+#         7_Mediterranean_diet_rv
+#####################################################################
+
+
+
+## a) alpha diversity
+
+```{r}
+
+
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$Mediterranean_diet_rv, shannon = shannon_index, Chao = chao1_index)
+
+
+  kruskal.test(shannon ~ var, data) #non-parametric version of anova, two or more groups
+  # p-value = 0.4785
+
+
+  kruskal.test(Chao ~ var, data) #non-parametric version of anova, two or more groups
+  # p-value = 0.4343
+
+
+```
+
+
+```{r }
+### shanon
+covariates_sel$Mediterranean_diet_rv <- factor(covariates_sel$Mediterranean_diet_rv, levels = c("Low", "Medium", "High"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$Mediterranean_diet_rv )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+my_comparisons <- list( c("Low", "Medium") , c("Low", "High"),  c("Medium", "High")  )
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_Mediterranean_diet_rv.jpeg"),width=5,height=4,units="in",res=300)
+ggboxplot(df_alfa_shan, x = "target", y = "shannon",
+          color = "target", palette = c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" ) ,
+      
+            title = "Mediterranean diet Shannon diversity")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 7)   +
+  theme(axis.text.x = element_text(size = 13),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+```{r }
+### chao
+covariates_sel$Mediterranean_diet_rv <- factor(covariates_sel$Mediterranean_diet_rv, levels = c("Low", "Medium", "High"))
+
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$Mediterranean_diet_rv )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+my_comparisons <- list( c("Low", "Medium") , c("Low", "High"),  c("Medium", "High")  )
+
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_Mediterranean_diet_rv.jpeg"),width=5,height=4,units="in",res=300)
+ggboxplot(df_alfa_chao, x = "target", y = "chao",
+          color = "target", palette = c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" ),
+          title = "Mediterranean diet Chao1 diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4500)   +
+  theme(axis.text.x = element_text(size = 13),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+                   axis.line = element_line(color = "black", size = 0.5),
+        
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$Mediterranean_diet_rv) ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+# [1] 0.0153
+
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$Mediterranean_diet_rv,nperm=9999, p.method = "fdr")
+permanova
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+```
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$Mediterranean_diet_rv
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+jpeg(paste0("figures/2_PCA_beta_diversity_Mediterranean_diet_rv.jpeg"),width=6,height=4,units="in",res=300)
+ ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Mediterranean diet  - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+dev.off()
+
+
+
+
+```
+
+  
+
+
+
+
+
+
+
+################################################################
+#         8_alcohol_epic_habit_bl
+#####################################################################
+
+"alcohol_epic_habit_bl"  - "alcohol_dos"     -> es selecciona: alcohol_epic_habit_bl
+
+
+```{r}
+
+# covariates3$alcohol_dos <- NA
+# covariates3$alcohol_dos[covariates3$alcohol_epic_habit_bl == "Non-drinker"] <- 0
+# covariates3$alcohol_dos[covariates3$alcohol_epic_habit_bl == "former"] <- 1
+# covariates3$alcohol_dos[covariates3$alcohol_epic_habit_bl == "Low consumer (0-5 g/day)"] <- 2
+# covariates3$alcohol_dos[covariates3$alcohol_epic_habit_bl == "Moderate consumer (5-30 g/day)"] <- 3
+# covariates3$alcohol_dos[covariates3$alcohol_epic_habit_bl == "High consumer (30-90 g/day)"] <- 4
+# covariates3$alcohol_dos[covariates3$alcohol_epic_habit_bl == "Very high consumer (>90 g/day)"] <- 5
+# 
+
+```
+
+
+
+## a) alpha diversity
+
+```{r}
+
+
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$alcohol_epic_habit_bl, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  # wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  # p_value_shannon <- wilcox_result_shan$p.value
+
+  kruskal.test(shannon ~ var, data) #non-parametric version of anova, two or more groups
+  
+#   	Kruskal-Wallis rank sum test
+# 
+# data:  shannon by var
+# Kruskal-Wallis chi-squared = 8.4567, df = 2, p-value = 0.01458
+#   
+  
+  # Wilcoxon test per Chao1
+  # wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  # p_value_chao <- wilcox_result_chao$p.value
+
+  kruskal.test(Chao ~ var, data) #non-parametric version of anova, two or more groups
+  
+# Kruskal-Wallis rank sum test
+# 
+# data:  Chao by var
+# Kruskal-Wallis chi-squared = 14.311, df = 2, p-value = 0.0007805
+
+
+```
+
+
+```{r }
+### shanon
+covariates_sel$alcohol_epic_habit_bl <- factor(covariates_sel$alcohol_epic_habit_bl, levels = c("Non-drinker", "former", "Current"))
+
+# Current Non-drinker      former 
+
+table(covariates_sel$alcohol_dos)
+#   1054          98         145 
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$alcohol_epic_habit_bl )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+my_comparisons <- list( c("Non-drinker", "former") , c("Non-drinker", "Current"),  c("former", "Current")  )
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_alcohol_epic_habit_bl.jpeg"),width=5,height=4,units="in",res=300)
+ggboxplot(df_alfa_shan, x = "target", y = "shannon",
+          color = "target", palette = c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" ) ,
+      
+            title = "Alcohol habit Shannon diversity")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 7)   +
+  theme(axis.text.x = element_text(size = 13),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+```{r }
+### chao
+covariates_sel$alcohol_epic_habit_bl <- factor(covariates_sel$alcohol_epic_habit_bl, levels = c("Non-drinker", "former", "Current"))
+
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$alcohol_epic_habit_bl )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+my_comparisons <- list( c("Non-drinker", "former") , c("Non-drinker", "Current"),  c("former", "Current")  )
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_alcohol_epic_habit_bl.jpeg"),width=5,height=4,units="in",res=300)
+ggboxplot(df_alfa_chao, x = "target", y = "chao",
+          color = "target", palette = c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" ),
+          title = "Alcohol habit Chao1 diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4500)   +
+  theme(axis.text.x = element_text(size = 13),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+                   axis.line = element_line(color = "black", size = 0.5),
+        
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$alcohol_epic_habit_bl) ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+# [1] 6e-04
+
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$alcohol_epic_habit_bl,nperm=9999, p.method = "fdr")
+permanova
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+```
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$alcohol_epic_habit_bl
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "grey", "#a39dbf", "#D9AD29FF", "#241c47" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+jpeg(paste0("figures/2_PCA_beta_diversity_alcohol_epic_habit_bl.jpeg"),width=6,height=4,units="in",res=300)
+ ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Alcohol habit - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+dev.off()
+
+
+
+
+```
+
+  
+
+
+#####################################################################
+#         9_alcohol_dos
+#####################################################################
+
+"alcohol_epic_habit_bl"  - "alcohol_dos"     -> es selecciona: alcohol_epic_habit_bl
+
+
+```{r}
+
+# covariates3$alcohol_dos <- NA
+# covariates3$alcohol_dos[covariates3$alcohol_epic_habit_bl == "Non-drinker"] <- 0
+# covariates3$alcohol_dos[covariates3$alcohol_epic_habit_bl == "former"] <- 1
+# covariates3$alcohol_dos[covariates3$alcohol_epic_habit_bl == "Low consumer (0-5 g/day)"] <- 2
+# covariates3$alcohol_dos[covariates3$alcohol_epic_habit_bl == "Moderate consumer (5-30 g/day)"] <- 3
+# covariates3$alcohol_dos[covariates3$alcohol_epic_habit_bl == "High consumer (30-90 g/day)"] <- 4
+# covariates3$alcohol_dos[covariates3$alcohol_epic_habit_bl == "Very high consumer (>90 g/day)"] <- 5
+# 
+
+```
+
+## a) alpha diversity
+
+```{r}
+
+
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$alcohol_dos, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  
+ shan_pv<- kruskal.test(shannon ~ var, data) #non-parametric version of anova, two or more groups
+   shan_pv <- shan_pv$p.value
+#[1] 0.02681863
+  
+
+
+  chao_pv<-kruskal.test(Chao ~ var, data) #non-parametric version of anova, two or more groups
+  chao_pv <- chao_pv$p.value
+ # [1] 0.1090671
+
+
+```
+
+
+
+
+```{r }
+### shanon
+#covariates_sel$predimed_score_fec <- factor(covariates_sel$predimed_score_fec, levels = c("non smoker", "ex-smoker", "smoker"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$alcohol_dos )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+#my_comparisons <- list( c("non smoker", "ex-smoker") , c("non smoker", "smoker"),  c("ex-smoker", "smoker")  )
+
+colors <- c( "grey", "#a39dbf", "#D9AD29FF", "#6658a3" , "#241c47","salmon3", "#E37E00FF" , "#504580" , "lightgrey", "salmon")
+
+
+model <- lm(shannon ~ target, data = df_alfa_shan)
+coefs <- coef(model)
+summary_model <- summary(model)
+r_squared <- summary_model$r.squared
+
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_alcohol.jpeg"),width=5,height=4,units="in",res=300)
+ggplot(df_alfa_shan, aes(x = factor(target), y = shannon, group = target, fill = factor(target))) +  
+  geom_boxplot(alpha = 0.7) +  
+  geom_abline(intercept = coefs[1], slope = coefs[2], color = "#692a34", size = 1) +
+  scale_fill_manual(values = colors) +  # Aplica els colors definits
+  theme_classic() +
+  ggtitle("Alcohol Shannon diversity") + 
+  annotate("text", x = 1.5, y = 6,  # Canvia la posició segons necessiti
+           label = paste("R^2 =", round(r_squared, 4)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  annotate("text", x =2, y = 5.8,
+           label = paste("Kruskal-Wallis p-value:", round(shan_pv, 4)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  theme(axis.text.x = element_text(size = 13),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        legend.position = "none", 
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank())
+dev.off()
+
+
+
+```
+
+
+```{r }
+### chao
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$alcohol_dos )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+
+
+model <- lm(chao ~ target, data = df_alfa_chao)
+coefs <- coef(model)
+summary_model <- summary(model)
+r_squared <- summary_model$r.squared
+
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_alcohol.jpeg"),width=5,height=4,units="in",res=300)
+ggplot(df_alfa_chao, aes(x = factor(target), y = chao, group = target, fill = factor(target))) +  
+  geom_boxplot(alpha = 0.7) +  
+  geom_abline(intercept = coefs[1], slope = coefs[2], color = "#692a34", size = 1) +
+  scale_fill_manual(values = colors) +  # Aplica els colors definits
+  theme_classic() +
+  ggtitle("Alcohol Chao diversity") + 
+  annotate("text", x = 1.4, y = 3900,  # Canvia la posició segons necessiti
+           label = paste("R^2 =", round(r_squared, 4)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  annotate("text", x =2, y = 3700,
+           label = paste("Kruskal-Wallis p-value:", round(shan_pv, 4)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  theme(axis.text.x = element_text(size = 13),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        legend.position = "none", 
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank())
+dev.off()
+
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$alcohol_dos) ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+# [1] 9e-04
+
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$alcohol_dos,nperm=9999, p.method = "fdr")
+permanova
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+```
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$alcohol_dos
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+pcoa_df <- pcoa_df[order(pcoa_df$var), ]
+# pcoa_df <- pcoa_df[order(pcoa_df$var, decreasing = TRUE), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "grey", "#a39dbf", "#D9AD29FF", "#6658a3" , "#241c47","salmon3", "#E37E00FF" , "#504580" , "lightgrey", "salmon")
+
+# Pas 4: Crear el gràfic amb ggplot2
+jpeg(paste0("figures/2_PCA_beta_diversity_alcohol.jpeg"),width=6,height=4,units="in",res=300)
+
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var)) +
+  geom_point(size = 4) + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 2.5, limits = c(0, 5), breaks = c(0:5) )+# Gradient de color: blau a vermell
+  labs(
+    title = "Alcohol",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Alcohol\ndose"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 15, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 5)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")
+
+
+
+
+dev.off()
+
+
+
+
+
+```
+
+
+""      
+
+
+################################################################
+#         10_HTA
+#####################################################################
+
+
+
+## a) alpha diversity
+
+```{r}
+
+# ALPHA DIVERSITY - heatmap
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$HTA_rv, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value # [1] 0.05185586
+
+  kruskal.test(shannon ~ var, data) #non-parametric version of anova, two or more groups
+  
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value # [1] 0.002918757
+
+  kruskal.test(Chao ~ var, data) #non-parametric version of anova, two or more groups
+  
+
+
+```
+
+
+```{r }
+### shanon
+covariates_sel$HTA_rv <- factor(covariates_sel$HTA_rv, levels = c("No", "Yes"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$HTA_rv )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+my_comparisons <- list( c("No", "Yes") )
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_index_HTA_rv.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_shan, x = "target", y = "shannon",
+          color = "target", palette = c( "grey", "#a39dbf") ,
+          title = "HTA Shannon diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 6.5)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+```{r fig.height=3, fig.width=4}
+### chao
+covariates_sel$HTA_rv <- factor(covariates_sel$HTA_rv, levels = c("No", "Yes"))
+
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$HTA_rv )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+my_comparisons <- list( c("No", "Yes") )
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_index_HTA_rv.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_chao, x = "target", y = "chao",
+          color = "target", palette = c( "grey", "#a39dbf"),
+          title = "HTA Chao1 diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4000)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+                   axis.line = element_line(color = "black", size = 0.5),
+        
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$HTA_rv) ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1] # [1] 1e-04
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$HTA_rv,nperm=1000, p.method = "fdr")
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+
+```
+
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$HTA_rv
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "lightgrey" ,"#a39dbf"  )
+
+# Pas 4: Crear el gràfic amb ggplot2
+jpeg(paste0("figures/2_PCA_beta_diversity_HTA_rv.jpeg"),width=6,height=5,units="in",res=300)
+ ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA HTA - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+dev.off()
+
+
+
+
+```
+
+
+           
+""    
+
+
+
+################################################################
+#         11_adenoma_polyp_rv
+#####################################################################
+
+
+
+## a) alpha diversity
+
+```{r}
+
+# ALPHA DIVERSITY - heatmap
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$adenoma_polyp_rv, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value # [1]1] 0.07381959
+
+  
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value # [1] 0.01731681
+
+
+
+```
+
+
+```{r }
+### shanon
+covariates_sel$adenoma_polyp_rv <- factor(covariates_sel$adenoma_polyp_rv, levels = c("No", "Yes"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$adenoma_polyp_rv )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+my_comparisons <- list( c("No", "Yes") )
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_index_adenoma_polyp_rv.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_shan, x = "target", y = "shannon",
+          color = "target", palette = c( "grey", "#a39dbf") ,
+          title = "Adenoma/polyp Shannon diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 6.5)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+```{r }
+### chao
+covariates_sel$adenoma_polyp_rv <- factor(covariates_sel$adenoma_polyp_rv, levels = c("No", "Yes"))
+
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$adenoma_polyp_rv )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+my_comparisons <- list( c("No", "Yes") )
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_index_adenoma_polyp_rv.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_chao, x = "target", y = "chao",
+          color = "target", palette = c( "grey", "#a39dbf"),
+          title = "Adenoma/polyp Chao1 diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4000)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+                   axis.line = element_line(color = "black", size = 0.5),
+        
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$adenoma_polyp_rv) ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1] # [1] 1e-04
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$adenoma_polyp_rv,nperm=1000, p.method = "fdr")
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+
+```
+
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$adenoma_polyp_rv
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "lightgrey" ,"#a39dbf"  )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+jpeg(paste0("figures/2_PCA_beta_diversity_adenoma_polyp_rv.jpeg"),width=6,height=5,units="in",res=300)
+ ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Adenoma/polyp - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+dev.off()
+
+
+
+
+```
+
+
+           
+
+
+
+
+################################################################
+#         12_Asma_rv
+#####################################################################
+
+
+
+## a) alpha diversity
+
+```{r}
+
+# ALPHA DIVERSITY - heatmap
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$Asma_rv, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value # [1] 0.05723481
+
+  
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value # [1] 0.2753914
+
+
+
+```
+
+
+```{r }
+### shanon
+covariates_sel$Asma_rv <- factor(covariates_sel$Asma_rv, levels = c("No", "Yes"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$Asma_rv )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+my_comparisons <- list( c("No", "Yes") )
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_index_Asma_rv.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_shan, x = "target", y = "shannon",
+          color = "target", palette = c( "grey", "#a39dbf") ,
+          title = "Asma Shannon diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 6.5)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+```{r }
+### chao
+covariates_sel$Asma_rv <- factor(covariates_sel$Asma_rv, levels = c("No", "Yes"))
+
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$Asma_rv )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+my_comparisons <- list( c("No", "Yes") )
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_index_Asma_rv.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_chao, x = "target", y = "chao",
+          color = "target", palette = c( "grey", "#a39dbf"),
+          title = "Asma Chao1 diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4000)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+                   axis.line = element_line(color = "black", size = 0.5),
+        
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$Asma_rv)  ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1] # [1] 0.0451
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$Asma_rv,nperm=1000, p.method = "fdr")
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+
+```
+
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$Asma_rv
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "lightgrey" ,"#a39dbf"  )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+jpeg(paste0("figures/2_PCA_beta_diversity_Asma_rv.jpeg"),width=6,height=5,units="in",res=300)
+ ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Asma - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+dev.off()
+
+
+
+
+```
+
+"Sex" 
+
+           
+
+################################################################
+#         13_Sex
+#####################################################################
+
+
+
+## a) alpha diversity
+
+```{r}
+
+# ALPHA DIVERSITY - heatmap
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$Sex, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value # [1] 0.7390035
+
+  
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value # [1] 0.03679966
+
+
+
+```
+
+
+```{r }
+### shanon
+covariates_sel$Sex <- factor(covariates_sel$Sex, levels = c("Female", "Male"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$Sex )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+my_comparisons <- list( c("Female", "Male") )
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_index_Sex.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_shan, x = "target", y = "shannon",
+          color = "target", palette = c( "grey", "#a39dbf") ,
+          title = "Sex Shannon diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 6.5)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+```{r }
+### chao
+covariates_sel$Sex <- factor(covariates_sel$Sex, levels = c("Female", "Male"))
+
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$Sex )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+my_comparisons <- list( c("Female", "Male") )
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_index_Sex.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_chao, x = "target", y = "chao",
+          color = "target", palette = c( "grey", "#a39dbf"),
+          title = "Sex Chao1 diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4000)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+                   axis.line = element_line(color = "black", size = 0.5),
+        
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$Sex)  ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1] # [1] 1e-04
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$Sex,nperm=1000, p.method = "fdr")
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+
+```
+
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$Sex
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "lightgrey" ,"#a39dbf"  )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+jpeg(paste0("figures/2_PCA_beta_diversity_Sex.jpeg"),width=6,height=5,units="in",res=300)
+ ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Sex - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+dev.off()
+
+
+
+
+```
+
+
+
+
+"              
+
+
+
+################################################################
+#         14_Med_bl
+#####################################################################
+
+
+
+## a) alpha diversity
+
+```{r}
+
+# ALPHA DIVERSITY - heatmap
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$Med_bl, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value # [1] 0.1078113
+
+  
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value # [[1] 0.074905
+
+
+
+```
+
+
+```{r }
+### shanon
+covariates_sel$Med_bl <- factor(covariates_sel$Med_bl, levels = c("No", "Yes"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$Med_bl )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+my_comparisons <- list( c("No", "Yes") )
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_index_Med_bl.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_shan, x = "target", y = "shannon",
+          color = "target", palette = c( "grey", "#a39dbf") ,
+          title = "Medication Shannon diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 6.5)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+```{r }
+### chao
+covariates_sel$Med_bl <- factor(covariates_sel$Med_bl, levels = c("No", "Yes"))
+
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$Med_bl )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+my_comparisons <- list( c("No", "Yes") )
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_index_Med_bl.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_chao, x = "target", y = "chao",
+          color = "target", palette = c( "grey", "#a39dbf"),
+          title = "Medication Chao1 diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4000)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+                   axis.line = element_line(color = "black", size = 0.5),
+        
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$Med_bl)  ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1] # [1] 1e-04
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$Med_bl,nperm=1000, p.method = "fdr")
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+
+```
+
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$Med_bl
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "lightgrey" ,"#a39dbf"  )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+jpeg(paste0("figures/2_PCA_beta_diversity_Med_bl.jpeg"),width=6,height=5,units="in",res=300)
+ ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Medication - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+dev.off()
+
+
+
+
+```
+
+
+################################################################
+#         15_Digestive_disease_rv
+#####################################################################
+
+
+
+## a) alpha diversity
+
+```{r}
+
+# ALPHA DIVERSITY - heatmap
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$Digestive_disease_rv, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value # [1] 0.1144982
+
+  
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value # [1] 0.2255424
+
+
+
+```
+
+
+```{r }
+### shanon
+covariates_sel$Digestive_disease_rv <- factor(covariates_sel$Digestive_disease_rv, levels = c("No", "Yes"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$Digestive_disease_rv )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+my_comparisons <- list( c("No", "Yes") )
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_index_Digestive_disease_rv.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_shan, x = "target", y = "shannon",
+          color = "target", palette = c( "grey", "#a39dbf") ,
+          title = "Digestive disease Shannon diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 6.5)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+```{r }
+### chao
+covariates_sel$Digestive_disease_rv <- factor(covariates_sel$Digestive_disease_rv, levels = c("No", "Yes"))
+
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$Digestive_disease_rv )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+my_comparisons <- list( c("No", "Yes") )
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_index_Digestive_disease_rv.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_chao, x = "target", y = "chao",
+          color = "target", palette = c( "grey", "#a39dbf"),
+          title = "Digestive disease Chao1 diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4000)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+                   axis.line = element_line(color = "black", size = 0.5),
+        
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$Digestive_disease_rv)  ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1] # [1] [1] 0.0276
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$Digestive_disease_rv,nperm=1000, p.method = "fdr")
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+
+```
+
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$Digestive_disease_rv
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "lightgrey" ,"#a39dbf"  )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+jpeg(paste0("figures/2_PCA_beta_diversity_Digestive_disease_rv.jpeg"),width=6,height=5,units="in",res=300)
+ ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Digestive disease - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+dev.off()
+
+
+
+
+```
+
+
+
+"Diabetes_rv"  
+
+
+################################################################
+#         16_"Diabetes_rv"  
+#####################################################################
+
+
+
+## a) alpha diversity
+
+```{r}
+
+# ALPHA DIVERSITY - heatmap
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$Diabetes_rv, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value # [1] 0.3520908
+
+  
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value # [1] 0.7347113
+
+
+
+```
+
+
+```{r }
+### shanon
+covariates_sel$Diabetes_rv <- factor(covariates_sel$Diabetes_rv, levels = c("No", "Yes"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$Diabetes_rv )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+my_comparisons <- list( c("No", "Yes") )
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_index_Diabetes_rv.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_shan, x = "target", y = "shannon",
+          color = "target", palette = c( "grey", "#a39dbf") ,
+          title = "Diabetes Shannon diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 6.5)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+```{r }
+### chao
+covariates_sel$Diabetes_rv <- factor(covariates_sel$Diabetes_rv, levels = c("No", "Yes"))
+
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$Diabetes_rv )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+my_comparisons <- list( c("No", "Yes") )
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_index_Diabetes_rv.jpeg"),width=4,height=4,units="in",res=300)
+ggboxplot(df_alfa_chao, x = "target", y = "chao",
+          color = "target", palette = c( "grey", "#a39dbf"),
+          title = "Diabetes Chao1 diversity index")+
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4000)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+                   axis.line = element_line(color = "black", size = 0.5),
+        
+        axis.title.x = element_blank()) 
+dev.off()
+
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$Diabetes_rv) ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1] # [ 0.0433
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$Diabetes_rv,nperm=1000, p.method = "fdr")
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+
+```
+
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$Diabetes_rv
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "lightgrey" ,"#a39dbf"  )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+jpeg(paste0("figures/2_PCA_beta_diversity_Diabetes_rv.jpeg"),width=6,height=5,units="in",res=300)
+ ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Diabetes - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 4)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+dev.off()
+
+
+
+
+```
+
+
+
+#####################################################################
+#         17_Age
+#####################################################################
+
+
+
+## a) alpha diversity
+
+```{r}
+
+
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_sel$Age, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  shan_pv<- kruskal.test(shannon ~ var, data) #non-parametric version of anova, two or more groups
+   shan_pv <- shan_pv$p.value
+   # [[1] 0.4900277
+
+  
+  # Wilcoxon test per Chao1
+   chao_pv<-kruskal.test(Chao ~ var, data) #non-parametric version of anova, two or more groups
+  chao_pv <- chao_pv$p.value
+  # 1][1] 0.419635
+
+```
+
+
+
+
+```{r }
+### shanon
+#covariates_sel$predimed_score_fec <- factor(covariates_sel$predimed_score_fec, levels = c("non smoker", "ex-smoker", "smoker"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_sel$Age )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+#my_comparisons <- list( c("non smoker", "ex-smoker") , c("non smoker", "smoker"),  c("ex-smoker", "smoker")  )
+
+model <- lm(shannon ~ target, data = df_alfa_shan)
+coefs <- coef(model)
+summary_model <- summary(model)
+r_squared <- summary_model$r.squared
+
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_Age.jpeg"),width=5,height=4,units="in",res=300)
+ggplot(df_alfa_shan, aes(x = factor(target), y = shannon, group = target, )) +  
+  geom_point(alpha = 0.7) +  
+  geom_abline(intercept = coefs[1], slope = coefs[2], color = "#692a34", size = 1) +
+  scale_fill_manual(values = colors) +  # Aplica els colors definits
+  scale_x_discrete(breaks = seq(30, 100, by = 5)) +
+ 
+  theme_classic() +
+  ggtitle("Age Shannon diversity") + 
+  annotate("text", x = 3, y = 5.6,  # Canvia la posició segons necessiti
+           label = paste("R^2 =", round(r_squared, 5)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  annotate("text", x =5.3, y = 5.8,
+           label = paste("Kruskal-Wallis p-value:", round(shan_pv, 4)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  theme(axis.text.x = element_text(size = 13),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        legend.position = "none", 
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank())
+dev.off()
+
+
+
+
+
+
+```
+
+
+```{r }
+### chao
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_sel$Age )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+
+
+model <- lm(chao ~ target, data = df_alfa_chao)
+coefs <- coef(model)
+summary_model <- summary(model)
+r_squared <- summary_model$r.squared
+
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_Age.jpeg"),width=5,height=4,units="in",res=300)
+ggplot(df_alfa_chao, aes(x = factor(target), y = chao, group = target, )) +  
+  geom_point(alpha = 0.7) +  
+  geom_abline(intercept = coefs[1], slope = coefs[2], color = "#692a34", size = 1) +
+  scale_fill_manual(values = colors) +  # Aplica els colors definits
+  scale_x_discrete(breaks = seq(30, 100, by = 5)) +
+ 
+  theme_classic() +
+  ggtitle("Age CHao diversity") + 
+  annotate("text", x = 4, y = 3800,  # Canvia la posició segons necessiti
+           label = paste("R^2 =", round(r_squared, 5)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  annotate("text", x =6, y = 4000,
+           label = paste("Kruskal-Wallis p-value:", round(shan_pv, 4)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  theme(axis.text.x = element_text(size = 13),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        legend.position = "none", 
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank())
+dev.off()
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_sel$Age) ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+# [1] 0.0847
+
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_sel$Age,nperm=9999, p.method = "fdr")
+permanova
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+```
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_sel$Age
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+pcoa_df <- pcoa_df[order(pcoa_df$var), ]
+# pcoa_df <- pcoa_df[order(pcoa_df$var, decreasing = TRUE), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "grey", "#a39dbf", "#D9AD29FF", "#6658a3" , "#241c47","salmon3", "#E37E00FF" , "#504580" , "lightgrey", "salmon")
+
+# Pas 4: Crear el gràfic amb ggplot2
+jpeg(paste0("figures/2_PCA_beta_diversity_Age.jpeg"),width=6,height=4,units="in",res=300)
+
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var)) +
+  geom_point(size = 4) + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 58, limits = c(43, 73), breaks = seq(43, 73, by = 5) )+# Gradient de color: blau a vermell
+  labs(  
+    title = "Age",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Age"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 15, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 5)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")
+
+
+
+
+dev.off()
+
+
+
+
+
+```
+
+#         18_Age_st_menarche
+#####################################################################
+
+```{r}
+
+
+covariates_wm
+
+# 1 - alpha diversity indeces
+abund_wm <- t(otu_table(abund_rare))
+abund_wm <- abund_wm[rownames(abund_wm) %in% rownames(covariates_wm) ,]
+abund_wm <- abund_wm[match(rownames(covariates_wm), rownames(abund_wm)),]
+
+table(identical(rownames(covariates_wm), rownames(abund_wm)))
+
+shannon_index <- diversity(abund_wm, index = "shannon")
+chao1_index <- apply(round(abund_wm), 1, fossil::chao1)
+
+
+
+clr_abund_wm <- clr_abund[rownames(clr_abund) %in% rownames(covariates_wm) ,]
+clr_abund_wm <- clr_abund_wm[match(rownames(covariates_wm), rownames(clr_abund_wm)),]
+
+
+# 1 - calcul beta diversity - eucleadean distance 
+clr_dist_wm <- vegan::vegdist(clr_abund_wm, method = "euclidean") 
+
+```
+
+
+
+## a) alpha diversity
+
+```{r}
+
+
+# Crear el dataframe temporal amb la variable actual
+    data <- data.frame(var = covariates_wm$Age_st_menarche, shannon = shannon_index, Chao = chao1_index)
+  
+  
+# ALPHA DIVERSITY  
+  shan_pv<- kruskal.test(shannon ~ var, data) #non-parametric version of anova, two or more groups
+   shan_pv <- shan_pv$p.value
+   # [[1] 0.2888001
+
+  
+  # Wilcoxon test per Chao1
+   chao_pv<-kruskal.test(Chao ~ var, data) #non-parametric version of anova, two or more groups
+  chao_pv <- chao_pv$p.value
+  # 1][1] 0.3319111
+
+```
+
+
+
+
+```{r }
+### shanon
+#covariates_sel$predimed_score_fec <- factor(covariates_sel$predimed_score_fec, levels = c("non smoker", "ex-smoker", "smoker"))
+
+
+df_alfa_shan <- data.frame(shan=shannon_index,target=covariates_wm$Age_st_menarche )
+df_alfa_shan <- df_alfa_shan[!is.na(df_alfa_shan$shannon) & !is.na(df_alfa_shan$target), ]
+
+compare_means(shannon ~ target, df_alfa_shan )
+#my_comparisons <- list( c("non smoker", "ex-smoker") , c("non smoker", "smoker"),  c("ex-smoker", "smoker")  )
+
+model <- lm(shannon ~ target, data = df_alfa_shan)
+coefs <- coef(model)
+summary_model <- summary(model)
+r_squared <- summary_model$r.squared
+
+
+
+jpeg(paste0("figures/2_Boxplot_Shannon_diversity_Age_st_menarche.jpeg"),width=5,height=4,units="in",res=300)
+ggplot(df_alfa_shan, aes(x = factor(target), y = shannon, group = target, )) +  
+  geom_point(alpha = 0.7) +  
+  geom_abline(intercept = coefs[1], slope = coefs[2], color = "#692a34", size = 1) +
+  scale_fill_manual(values = colors) +  # Aplica els colors definits
+  scale_x_discrete(breaks = seq(0, 30, by = 2)) +
+ 
+  theme_classic() +
+  ggtitle("Age at menarche Shannon diversity") + 
+  annotate("text", x = 1.5, y = 5.6,  # Canvia la posició segons necessiti
+           label = paste("R^2 =", round(r_squared, 5)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  annotate("text", x =2, y = 5.8,
+           label = paste("Kruskal-Wallis p-value:", round(shan_pv, 4)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  theme(axis.text.x = element_text(size = 13),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        legend.position = "none", 
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank())
+dev.off()
+
+
+
+
+
+
+```
+
+
+```{r }
+### chao
+
+df_alfa_chao <- data.frame(chao=chao1_index,target=covariates_wm$Age_st_menarche )
+df_alfa_chao <- df_alfa_chao[!is.na(df_alfa_chao$chao) & !is.na(df_alfa_chao$target), ]
+
+compare_means(chao ~ target, df_alfa_chao )
+
+
+model <- lm(chao ~ target, data = df_alfa_chao)
+coefs <- coef(model)
+summary_model <- summary(model)
+r_squared <- summary_model$r.squared
+
+
+
+jpeg(paste0("figures/2_Boxplot_chao_diversity_Age_st_menarche.jpeg"),width=5,height=4,units="in",res=300)
+ggplot(df_alfa_chao, aes(x = factor(target), y = chao, group = target, )) +  
+  geom_point(alpha = 0.7) +  
+  geom_abline(intercept = coefs[1], slope = coefs[2], color = "#692a34", size = 1) +
+  scale_fill_manual(values = colors) +  # Aplica els colors definits
+  scale_x_discrete(breaks = seq(0, 30, by = 5)) +
+ 
+  theme_classic() +
+  ggtitle("Age at menarche CHao diversity") + 
+  annotate("text", x = 1.5, y = 3800,  # Canvia la posició segons necessiti
+           label = paste("R^2 =", round(r_squared, 5)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  annotate("text", x =2, y = 4000,
+           label = paste("Kruskal-Wallis p-value:", round(shan_pv, 4)),
+           size = 4, hjust = 0.5, vjust = 0.5, color = "black") +
+  theme(axis.text.x = element_text(size = 13),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(hjust = 0),   
+        legend.position = "none", 
+        axis.line = element_line(color = "black", size = 0.5),
+        axis.title.x = element_blank())
+dev.off()
+
+```
+
+
+
+
+## b) Beta diversity
+
+
+```{r}
+
+# BETA DIVERSITY - 
+
+res_adonis<-adonis2(clr_dist_wm ~ factor(covariates_wm$Age_st_menarche) ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+# [1] 0.2639
+
+
+
+
+
+
+  
+# BETA DIVERSITY
+permanova <- pairwise.perm.manova(clr_dist, covariates_wm$Age_st_menarche,nperm=9999, p.method = "fdr")
+permanova
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+p_value_permanova <- permanova$p.value
+
+
+
+```
+
+
+```{r}
+# PLOT
+
+#Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist_wm, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = covariates_wm$Age_st_menarche
+                      )
+
+
+pcoa_df <- subset(pcoa_df, !is.na(var))
+
+pcoa_df <- pcoa_df[order(pcoa_df$var), ]
+# pcoa_df <- pcoa_df[order(pcoa_df$var, decreasing = TRUE), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "grey", "#a39dbf", "#D9AD29FF", "#6658a3" , "#241c47","salmon3", "#E37E00FF" , "#504580" , "lightgrey", "salmon")
+
+# Pas 4: Crear el gràfic amb ggplot2
+jpeg(paste0("figures/2_PCA_beta_diversity_Age_st_menarche.jpeg"),width=6,height=4,units="in",res=300)
+
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var)) +
+  geom_point(size = 4) + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 14, limits = c(10, 18), breaks = c(10, 12,14,16,18) )+# Gradient de color: blau a vermell
+  labs(
+    title = "Age at menarche",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Age at\nmenarche"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 15, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") +
+  annotate("text", x = -30, y = 40,
+           label = paste("p-value:", round(p.value_adonis, 5)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")
+
+
+
+
+dev.off()
+
+
+
+
+
+```
+
+
+           
+ 
+
+
+
+
+
+
+
+
+
+
+###########################################
+#     TAULA  
+###########################################
+
+
+#################################### ESTIC PER AQUII
+fer taula amb PERMANOVA
+
+
+
+
+## binaries
+
+Fet amb qsub beta_alfa_sp_biniomal.sh 
+
+ATENCIÓ permutació 9999 de PERMANOVA requereix molt de temps.
+
+```{r}
+colnames(covariates_sel)
+
+covariates_bin <- covariates_sel[,c(1,10:26,30:32 )]
+
+# LOOP CALCUL - script: beta_alfa_sp_biniomal.R
+
+# Inicialitzar un dataframe buit per emmagatzemar els resultats
+result_table_bin <- data.frame()
+
+# Obtenir la matriu d'abundàncies i calcular els índexs 
+
+
+
+
+## ALPHA DIVERSITY
+abund <- t(otu_table(abund_rare))
+
+
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+
+
+
+## BETA DIVERSITY
+#calcul beta diversity - eucleadean distance
+
+
+clr_dist <- vegan::vegdist(clr_abund, method = "euclidean") 
+K_abund  <- Linear(clr_abund,cos.norm = F)
+
+
+
+# Bucle per cada variable de covariates
+for (var_name in colnames(covariates_bin)) {
+  # Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_bin[[var_name]], shannon = shannon_index, Chao = chao1_index)
+
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value
+
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value
+
+  
+# BETA DIVERSITY
+
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+# p_value_permanova <- permanova$p.value
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_bin[[var_name]]) ,p.adjust.m = "fdr",permutations=9999, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+
+
+permanova <- pairwise.perm.manova(clr_dist, covariates_bin[[var_name]],nperm=9999, p.method = "fdr")
+p_value_permanova <- permanova$p.value[1]
+
+
+
+
+# DF FINAL  
+  # Afegir els resultats al dataframe final
+  result_table_bin <- rbind(result_table_bin, data.frame(
+    Variable = var_name,
+    pvalue_shannon = p_value_shannon,
+    pvalue_chao = p_value_chao,
+    pvalue_adonis = p.value_adonis,
+    p_value_permanova = p_value_permanova
+  ))
+}
+
+
+saveRDS(result_table_bin, "result_table_bin_beta_alpha.rds")
+
+
+format_numbers <- function(x) {
+  ifelse(x < 0.001, formatC(x, format = "e", digits = 2), formatC(x, format = "f", digits = 4))
+}
+
+# Utilitzem lapply per aplicar la funció a cada columna seleccionada
+result_table_bin[,c(2:5)] <- lapply(result_table_bin[,c(2:5)], format_numbers)
+
+saveRDS(result_table_bin, "result_table_bin_beta_alpha.rds")
+
+```
+
+
+
+## continuos
+
+Fet amb qsub beta_alfa_sp_biniomal.sh 
+
+ATENCIÓ permutació 9999 de PERMANOVA requereix molt de temps.
+
+```{r}
+colnames(covariates_sel)
+
+
+covariates_con <- covariates_sel[,c(2:9, 27:29,33)]
+
+
+# LOOP CALCUL - script: beta_alfa_sp_biniomal.R
+
+# Inicialitzar un dataframe buit per emmagatzemar els resultats
+result_table_con <- data.frame()
+
+# Obtenir la matriu d'abundàncies i calcular els índexs 
+
+
+
+
+## ALPHA DIVERSITY
+abund <- t(otu_table(abund_rare))
+
+
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+
+
+
+## BETA DIVERSITY
+#calcul beta diversity - eucleadean distance
+
+
+clr_dist <- vegan::vegdist(clr_abund, method = "euclidean") 
+K_abund  <- Linear(clr_abund,cos.norm = F)
+
+
+
+# Bucle per cada variable de covariates
+for (var_name in colnames(covariates_con)) {
+  # Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_con[[var_name]], shannon = shannon_index, Chao = chao1_index)
+
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+ shan_pv<- kruskal.test(shannon ~ var, data)
+   pvalue_shannon <- shan_pv$p.value
+   
+  # Wilcoxon test per Chao1
+   chao_pv<-kruskal.test(Chao ~ var, data) #non-parametric version of anova, two or more groups
+  p_value_chao <- chao_pv$p.value
+
+  
+
+  # BETA DIVERSITY
+
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+# p_value_permanova <- permanova$p.value
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_con[[var_name]]) ,p.adjust.m = "fdr",permutations=9999, na.action=na.omit) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+
+
+# permanova <- pairwise.perm.manova(clr_dist, covariates_con[[var_name]],nperm=9999, p.method = "fdr")
+# p_value_permanova <- permanova$p.value[1]
+
+
+
+
+# DF FINAL  
+  # Afegir els resultats al dataframe final
+  result_table_con <- rbind(result_table_con, data.frame(
+    Variable = var_name,
+    pvalue_shannon = p_value_shannon,
+    pvalue_chao = p_value_chao,
+    pvalue_adonis = p.value_adonis
+   
+  ))
+}
+
+
+saveRDS(result_table_con, "result_table_con_beta_alpha.rds")
+```
+
+
+
+

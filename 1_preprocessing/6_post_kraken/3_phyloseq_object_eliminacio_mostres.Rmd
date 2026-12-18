@@ -1,0 +1,124 @@
+---
+title: "POST KRAKEN modificació pyloseq object"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+
+
+
+```{r}
+library(phyloseq)
+library(phyloseqCompanion)
+library(dplyr)
+
+
+options(scipen = 999) # Establir opcions per desactivar la notació científica
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/")
+# dir_data <- "/mnt/hydra/ubs/shared/projects/microbiome/maratoCOVID"
+
+```
+
+
+
+actualització del phyloseq object per eliminar mostres.
+
+Les mostres a eliminar son:
+
+- 1 mostra eliminada per mala qualitat.
+      321140523
+- 7 mostres per no tenir quationari femta:
+      467961249	
+      568193067
+      2109772560
+      -1675678982
+      785317142
+      1176930359
+      -445694358
+      
+################################
+- 24 mostres que no tenen dieta -> aquestes no son eleiminades. Modificació variable dieta a NA
+
+Include in diet analysis
+diet_data_quality	Frecuencia			
+No	24			
+Yes	1418			
+
+
+
+	entity_id	id_icobiobanc
+	E00251417963721	1674820835
+	E00251428405821	1666685676
+	E00251429174021	1690268687 # no al dataset
+	E00251429650121	1668154911
+	E00251431603521	310830430
+	E00251432291821	2011945231
+	E00251510342821	-1555119983
+	E00251513363121	926672502
+	E00251513924221	-1571334710
+	E00251518674321	-1984064484
+	E00251518839321	-901095269
+	E00251524952321	-995342871
+	E00251528608321	657616691
+	E00251532126421	-75251433
+	E00251532515521	1356254176
+	E00251532823021	-1478252637
+	E00251533058721	288906737
+	E00251533555421	636879497
+	E00251611310821	-1938122794
+	E00251612104721	-603489898
+	E00251615131821	2058091928
+	E00251619812421	-1992015649
+	E00251713892521	252409085 # no al dataset
+	E00251532590421	-955771634
+
+
+
+
+
+    
+      
+```{r}
+id_mostres_eliminar <- c("321140523","467961249", "568193067", "2109772560", "-1675678982" , "785317142" , "1176930359" ,  "-445694358" )
+```
+
+
+# 0_load_data
+
+```{r}
+#GCAT_psdef <- readRDS("GCAT_phyloseqobject.rds")
+GCAT_psdef <- readRDS("GCAT_phyloseqobject_BEC.rds")
+
+
+
+```
+
+
+
+# dalate sample
+
+```{r}
+
+GCAT_psdef_net <- phyloseq::prune_samples(!(phyloseq::sample_names(GCAT_psdef) %in% id_mostres_eliminar), GCAT_psdef)
+
+```
+
+
+
+
+
+
+
+# save new phyloseq object
+```{r}
+# save new phylo
+#saveRDS(GCAT_psdef,"GCAT_phyloseqobject_.rds")
+saveRDS(GCAT_psdef_net,"GCAT_phyloseqobject_BEC_net.rds")
+
+```

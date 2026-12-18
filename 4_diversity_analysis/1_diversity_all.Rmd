@@ -1,0 +1,1201 @@
+---
+title: "Diversity analysis"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+
+# ÍNDEX
+
+# Llibreries
+
+```{r include=FALSE}
+
+
+library(phyloseq)
+library(zCompositions)
+
+library(compositions)
+library(vegan)
+library(ecodist)
+library(microbiome)
+library(ggplot2)
+library(ggrepel)
+library(RVAideMemoire)
+library(reshape2)
+library(dplyr)
+library(openxlsx)
+```
+
+
+
+```{r}
+## Declaració de funcions
+
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_functions.R") # Linear
+#source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_similarity.R")
+#source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_pca.R") # PCA
+#source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/normalization.R") # filter_matrix
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/importancies.R") # objecte labcolor i name no presents
+
+
+```
+
+
+
+```{r}
+
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis")
+
+# colours
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+colour <- c( "lightgrey", "#a39dbf") 
+```
+
+
+
+*################################
+# Càrrega de les dades  
+*################################
+
+
+## for alpha diversity
+
+
+```{r}
+# rarefracted data:
+
+data_dir <- "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/0_rarefaction/"
+
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_phylum.rds"))
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_family.rds"))
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_genus.rds"))
+
+abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_BEC_specie.rds"))
+
+
+```
+
+
+
+
+## for beta diversity
+```{r}
+# load data
+
+# clr_abund<- readRDS("0_data_transformation/clr_phylum.rds")
+# clr_abund<-readRDS("0_data_transformation/clr_family.rds")
+# clr_abund<-readRDS("0_data_transformation/clr_genus.rds")
+
+
+clr_abund<-readRDS("0_data_transformation/clr_species_BEC.rds")
+```
+## metadata
+
+```{r}
+# metadata_SCD_2024 <- readRDS(paste0("../1_preprocessing/6_post_kraken/","GCAT_phyloseqobject_BEC_net.rds"))
+# metadata_SCD_2024 <- data.frame(sample_data(metadata_SCD_2024)) 
+
+
+covariates <- data.frame(sample_data(abund_rare)) 
+
+
+table(covariates$bmi)
+table(covariates$Cardiobascular_disease_rv24)
+```
+
+*################################
+# DATA PREPARATION
+*################################
+
+
+```{r}
+covariates
+```
+
+
+```{r}
+# save covariables ------------------ boorrar
+saveRDS(covariates, "covariates_diversity_all.rds")
+covariates <- readRDS( "covariates_diversity_all.rds")
+
+
+covariates$alcohol_epic_habit
+covariates$Alcohol_consumption
+
+table
+```
+
+
+
+
+
+
+*#####################################################################
+#         LINEAL REGRESSION: alpha diversity - variables
+*#####################################################################
+
+
+
+## calcul loop common
+
+
+
+```{r}
+covariates <- readRDS( "covariates_diversity_all.rds")
+# no incloure: "AINES_bl", "Med_bl", dades massa antigues
+
+covariates3 <- covariates[,c(  "Sex","Age", "bmi","Studies",    "Exposome_urbanization",  "Ethnicity", "Alcohol_consumption" , "smoking_habit_rv",  "HTA_rv24" , "phyA_mets_week_rv", "Sedentarisme_laborable_tiempo_fw",  "Hypercholesterolemia_rv24","Diabetes_rv24", "IBD",  "adenoma_polyp_rv24", "Helicobacter_rv24",  "CRC_rv24", "Digestive_disease_rv24", "Stroke_rv24",  "Angina_rv24", "Heart_attack_rv24", "Cardiobascular_disease_rv24",   "Psoriasis_rv24", "Arthritis_rv24", "Autoimmune_diseases_rv24", "Rinitis_rv24", "EPOC_rv24", "Asma_rv24", "Respiratory_diseases_rv24", "cancer_rv24", "antibiotics" , "last_week_prebiotic", "last_week_probiotic", "med_category", "diet_score_weighted")] 
+
+saveRDS(covariates3, "covariates3.rds")
+
+
+```
+
+```{r}
+# quines referencies agafem?
+factor(covariates3$Sex) # Males
+factor(covariates3$bmi) # numeric
+covariates3 <- covariates3 %>%
+  mutate(bmi = recode(bmi,
+    "Normal / Underweight" = 1,
+    "Obese" = 3,
+    "Overweight" = 2
+    
+  ))
+covariates3$bmi <- as.numeric(covariates3$bmi)
+
+factor(covariates3$Studies)
+covariates3 <- covariates3 %>%
+  mutate(Studies = recode(Studies,
+    "Without / Primary studies" = 1,
+    "Secondary / Professional studies" = 2,
+    "University studies" = 3
+    ))
+covariates3$Studies <- as.numeric(covariates3$Studies)
+
+
+
+
+factor(covariates3$Exposome_urbanization) # Rural_areas Cities
+factor(covariates3$Ethnicity)
+covariates3$Ethnicity <- factor(covariates3$Ethnicity, levels = c("White/Caucasian", "Hispanic/Latin", "Other" ))
+
+factor(covariates3$Alcohol_consumption) # never vs current
+covariates3$Alcohol_consumption <- factor(covariates3$Alcohol_consumption, levels = c("never or < 1/month", "Current","Former"  ))
+
+factor(covariates3$smoking_habit_rv) # never vs current
+covariates3$smoking_habit_rv <- factor(covariates3$smoking_habit_rv, levels = c("non smoker", "smoker", "ex-smoker" ))
+
+factor(covariates3$Diabetes_rv24) # no vs yes
+
+covariates3$phyA_mets_week_rv <- as.numeric(covariates3$phyA_mets_week_rv)
+covariates3$Sedentarisme_laborable_tiempo_fw <- as.numeric(covariates3$Sedentarisme_laborable_tiempo_fw)
+
+factor(covariates3$med_category)  #Levels: No medication Non-antibiotic medication Antibiotics
+
+
+
+saveRDS(covariates3, "covariates3.rds")
+```
+
+```{r}
+
+covariates3 <- readRDS("covariates3.rds")
+
+
+```
+
+
+
+
+```{r}
+# ALPHA DIVERSITY - heatmap
+
+# 1 - alpha diversity indeces
+abund <- t(otu_table(abund_rare))
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+
+
+# 2 - regressio lineal variable ~ alpha diversity
+## regressions lineals per cada variable independent (clínica) amb la diversitat alfa com a variable dependent. Això donarà un coeficient que representa si l'efecte és positiu o negatiu (color blau o vermell al heatmap).
+
+#The heatmap depicts the normalized linear regression coefficients for the associations of clinical variables with Shannon and Inverse Simpson alpha-diversity
+
+matrix_of_coefficients <- data_frame()
+
+for (var_name in colnames(covariates3)) {
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates3[[var_name]], shannon = shannon_index, Chao = chao1_index)
+  
+  
+## model
+fit_shannon <- lm(shannon ~ var , data = data)
+fit_chao <- lm(Chao ~ var , data = data)
+
+summary(fit_shannon)$coefficients
+summary(fit_chao)$coefficients
+
+
+as.data.frame(fit_shannon$coefficients)
+## extreure coeficients
+
+coef_shannon <- as.data.frame(fit_shannon$coefficients[2])
+coef_chao <- as.data.frame(fit_chao$coefficients[2])
+
+#pvalue
+pvalue_coef_shannon <- as.data.frame(summary(fit_shannon)$coefficients)[2,]
+pvalue_coef_chao <- as.data.frame(summary(fit_chao)$coefficients)[2,]
+
+
+
+
+## matriu de coefficients
+matrix_of_coefficients <- rbind(matrix_of_coefficients, data.frame(
+  variable = var_name,
+  shannon_coef = coef_shannon$`fit_shannon$coefficients`,
+  shannon_coef_pvalue = pvalue_coef_shannon$`Pr(>|t|)`,
+  chao_coef = coef_chao$`fit_chao$coefficients[2]`,
+    chao_coef_pvalue = pvalue_coef_chao$`Pr(>|t|)`
+))
+
+}
+
+matrix_of_coefficients$shannon_pvalue_adj <- p.adjust(
+  as.numeric(matrix_of_coefficients$shannon_coef_pvalue), method = "BH")
+
+matrix_of_coefficients$chao_pvalue_adj <- p.adjust(
+  as.numeric(matrix_of_coefficients$chao_coef_pvalue), method = "BH")
+
+
+matrix_of_coefficients <- matrix_of_coefficients[,c("variable","shannon_coef","shannon_coef_pvalue","shannon_pvalue_adj", "chao_coef","chao_coef_pvalue"  ,  "chao_pvalue_adj" )]
+
+matrix_of_coefficients$shannon_pvalue_adj <- format(matrix_of_coefficients$shannon_pvalue_adj, scientific = FALSE)
+matrix_of_coefficients$chao_pvalue_adj <- format(matrix_of_coefficients$chao_pvalue_adj, scientific = FALSE)
+
+matrix_of_coefficients$shannon_coef_pvalue <- format(matrix_of_coefficients$shannon_coef_pvalue, scientific = FALSE)
+matrix_of_coefficients$chao_coef_pvalue <- format(matrix_of_coefficients$chao_coef_pvalue, scientific = FALSE)
+
+
+
+matrix_of_coefficients
+```
+
+
+
+```{r}
+# save xl
+
+
+saveRDS(matrix_of_coefficients, "matrix_of_coefficients.rds")
+matrix_of_coefficients <- readRDS("matrix_of_coefficients.rds") 
+write.xlsx(matrix_of_coefficients, "figures/table_alpha_diversity_results.xlsx")
+
+
+matrix_of_coefficients <- readRDS("matrix_of_coefficients.rds")
+matrix_of_coefficients
+summary(matrix_of_coefficients$shannon_coef)
+summary(matrix_of_coefficients$chao_coef)
+```
+
+
+ 
+
+
+## calcul loop woman sex
+
+```{r}
+
+# APLICAR A PART:
+
+# 54  "Age_st_menarche"                 
+# [55] "Breast_other"                     "Age_st_menopause_rv"  - no           
+# [57] "Breast_cyst_rv"                   "Oral_contraceptive_rv"           
+# [59] "Hormone_replacement_therapy_rv"   "Fibroadenoma_rv24"               
+# [61] "BC_rv24"                          "Breast_disease_rv24"  
+
+covariates_wm <- covariates[,c( "Sex","Age_st_menarche", "Breast_other", "Breast_cyst_rv24", "Oral_contraceptive_rv", "Hormone_replacement_therapy_rv", "Fibroadenoma_rv24", "BC_rv24", "Breast_disease_rv24")]
+
+covariates_wm <- covariates_wm[covariates_wm$Sex == "Female",]
+covariates_wm$Sex <- NULL
+
+
+covariates_wm
+
+
+
+
+# Convert columns to character and replace NA with "No" in one go
+columns_to_modify <- c( "Breast_other", "Breast_cyst_rv24", "Fibroadenoma_rv24" , "Breast_disease_rv24")
+
+covariates_wm[columns_to_modify] <- lapply(covariates_wm[columns_to_modify], function(x) {
+  x <- as.character(x)  # Convert to character
+  x[is.na(x)] <- "No"   # Replace NAs with "No"
+  return(x)
+})
+
+
+
+# ## Age_st_menopause_rv
+# covariates_wm$Age_st_menopause_rv <- as.numeric(covariates_wm$Age_st_menopause_rv)
+# covariates_wm$Age_st_menarche <- as.numeric(covariates_wm$Age_st_menarche)
+
+
+##Breast_other
+covariates_wm$Breast_other <- factor(covariates_wm$Breast_other, levels = c("No","Yes" ) )
+
+## Fibroadenoma_rv
+covariates_wm$Fibroadenoma_rv24 <- factor(covariates_wm$Fibroadenoma_rv24, levels = c("No","Yes" ) )
+
+
+## Breast_cyst_rv
+covariates_wm$Breast_cyst_rv24 <- factor(covariates_wm$Breast_cyst_rv24, levels = c("No","Yes") )
+
+## Breast_disease_rv
+covariates_wm$Breast_disease_rv24 <- factor(covariates_wm$Breast_disease_rv24, levels = c("No","Yes") )
+
+## Oral_contraceptive_rv
+covariates_wm$Oral_contraceptive_rv <- factor(covariates_wm$Oral_contraceptive_rv, levels = c("No","Yes") )
+
+
+## Hormone_replacement_therapy_rv
+covariates_wm$Hormone_replacement_therapy_rv <- factor(covariates_wm$Hormone_replacement_therapy_rv, levels = c("No","Yes") )
+
+
+
+## BC_rv24
+covariates_wm$BC_rv24 <- factor(covariates_wm$BC_rv24, levels = c("No","Yes") )
+
+
+```
+
+```{r}
+# save covariables
+saveRDS(covariates_wm, "covariates_diversity_wm.rds")
+covariates_wm <- readRDS("covariates_diversity_wm.rds")
+```
+
+
+
+```{r}
+
+# ALPHA DIVERSITY - heatmap
+
+
+# 1 - alpha diversity indeces
+abund_wm <- t(otu_table(abund_rare))
+abund_wm <- abund_wm[rownames(abund_wm) %in% rownames(covariates_wm) ,]
+abund_wm <- abund_wm[match(rownames(covariates_wm), rownames(abund_wm)),]
+
+table(identical(rownames(covariates_wm), rownames(abund_wm)))
+
+shannon_index <- diversity(abund_wm, index = "shannon")
+chao1_index <- apply(round(abund_wm), 1, fossil::chao1)
+
+
+# 2 - regressio lineal variable ~ alpha diversity
+## regressions lineals per cada variable independent (clínica) amb la diversitat alfa com a variable dependent. Això donarà un coeficient que representa si l'efecte és positiu o negatiu (color blau o vermell al heatmap).
+
+#The heatmap depicts the normalized linear regression coefficients for the associations of clinical variables with Shannon and Inverse Simpson alpha-diversity
+
+matrix_of_coefficients_wm <- data_frame()
+
+for (var_name in colnames(covariates_wm)) {
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_wm[[var_name]], shannon = shannon_index, Chao = chao1_index)
+  
+  
+## model
+fit_shannon <- lm(shannon ~ var , data = data)
+fit_chao <- lm(Chao ~ var , data = data)
+
+summary(fit_shannon)$coefficients
+summary(fit_chao)$coefficients
+
+
+as.data.frame(fit_shannon$coefficients)
+## extreure coeficients
+
+coef_shannon <- as.data.frame(fit_shannon$coefficients[2])
+coef_chao <- as.data.frame(fit_chao$coefficients[2])
+
+#pvalue
+pvalue_coef_shannon <- as.data.frame(summary(fit_shannon)$coefficients)[2,]
+pvalue_coef_chao <- as.data.frame(summary(fit_chao)$coefficients)[2,]
+
+
+
+
+## matriu de coefficients
+matrix_of_coefficients_wm <- rbind(matrix_of_coefficients_wm, data.frame(
+  variable = var_name,
+  shannon_coef = coef_shannon$`fit_shannon$coefficients`,
+  shannon_coef_pvalue = pvalue_coef_shannon$`Pr(>|t|)`,
+  chao_coef = coef_chao$`fit_chao$coefficients[2]`,
+    chao_coef_pvalue = pvalue_coef_chao$`Pr(>|t|)`
+))
+
+}
+
+
+matrix_of_coefficients_wm$shannon_pvalue_adj <- p.adjust(
+  as.numeric(matrix_of_coefficients_wm$shannon_coef_pvalue), method = "BH")
+
+matrix_of_coefficients_wm$chao_pvalue_adj <- p.adjust(
+  as.numeric(matrix_of_coefficients_wm$chao_coef_pvalue), method = "BH")
+
+
+matrix_of_coefficients_wm <- matrix_of_coefficients_wm[,c("variable","shannon_coef","shannon_coef_pvalue","shannon_pvalue_adj", "chao_coef","chao_coef_pvalue"  ,  "chao_pvalue_adj" )]
+
+matrix_of_coefficients_wm$shannon_pvalue_adj <- format(matrix_of_coefficients_wm$shannon_pvalue_adj, scientific = FALSE)
+matrix_of_coefficients_wm$chao_pvalue_adj <- format(matrix_of_coefficients_wm$chao_pvalue_adj, scientific = FALSE)
+
+
+
+matrix_of_coefficients_wm$shannon_coef_pvalue <- format(matrix_of_coefficients_wm$shannon_coef_pvalue, scientific = FALSE)
+matrix_of_coefficients_wm$chao_coef_pvalue <- format(matrix_of_coefficients_wm$chao_coef_pvalue, scientific = FALSE)
+
+matrix_of_coefficients_wm
+
+saveRDS(matrix_of_coefficients_wm, "matrix_of_coefficients_wm.rds")
+matrix_of_coefficients_wm <- readRDS("matrix_of_coefficients_wm.rds")
+
+```
+
+
+
+
+
+## calcul loop men sex
+
+
+Prostate cancer
+
+
+```{r}
+
+# APLICAR A PART:
+
+
+
+covariates_man <- covariates[,c( "Sex", "PC_rv24" )]
+
+covariates_man <- covariates_man[covariates_man$Sex == "Male",]
+covariates_man$Sex <- NULL
+
+
+
+# Convert columns to character and replace NA with "No" in one go
+columns_to_modify <- c( "PC_rv24")
+
+covariates_man[columns_to_modify] <- lapply(covariates_man[columns_to_modify], function(x) {
+  x <- as.character(x)  # Convert to character
+  x[is.na(x)] <- "No"   # Replace NAs with "No"
+  return(x)
+})
+
+
+
+
+
+
+covariates_man$PC_rv24 <- factor(covariates_man$PC_rv24, levels = c("No","Yes" ) )
+
+
+
+```
+
+```{r}
+# save covariables
+saveRDS(covariates_man, "covariates_diversity_man.rds")
+covariates_man <- readRDS("covariates_diversity_man.rds")
+```
+
+
+
+
+
+```{r}
+
+# ALPHA DIVERSITY - heatmap
+
+
+# 1 - alpha diversity indeces
+abund_man <- t(otu_table(abund_rare))
+abund_man <- abund_man[rownames(abund_man) %in% rownames(covariates_man) ,]
+abund_man <- abund_man[match(rownames(covariates_man), rownames(abund_man)),]
+
+table(identical(rownames(covariates_man), rownames(abund_man)))
+
+shannon_index <- diversity(abund_man, index = "shannon")
+chao1_index <- apply(round(abund_man), 1, fossil::chao1)
+
+
+# 2 - regressio lineal variable ~ alpha diversity
+## regressions lineals per cada variable independent (clínica) amb la diversitat alfa com a variable dependent. Això donarà un coeficient que representa si l'efecte és positiu o negatiu (color blau o vermell al heatmap).
+
+#The heatmap depicts the normalized linear regression coefficients for the associations of clinical variables with Shannon and Inverse Simpson alpha-diversity
+
+matrix_of_coefficients_man <- data_frame()
+
+for (var_name in colnames(covariates_man)) {
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_man[[var_name]], shannon = shannon_index, Chao = chao1_index)
+  
+  
+## model
+fit_shannon <- lm(shannon ~ var , data = data)
+fit_chao <- lm(Chao ~ var , data = data)
+
+summary(fit_shannon)$coefficients
+summary(fit_chao)$coefficients
+
+
+as.data.frame(fit_shannon$coefficients)
+## extreure coeficients
+
+coef_shannon <- as.data.frame(fit_shannon$coefficients[2])
+coef_chao <- as.data.frame(fit_chao$coefficients[2])
+
+#pvalue
+pvalue_coef_shannon <- as.data.frame(summary(fit_shannon)$coefficients)[2,]
+pvalue_coef_chao <- as.data.frame(summary(fit_chao)$coefficients)[2,]
+
+
+
+
+## matriu de coefficients
+matrix_of_coefficients_man <- rbind(matrix_of_coefficients_man, data.frame(
+  variable = var_name,
+  shannon_coef = as.numeric(coef_shannon$`fit_shannon$coefficients`) ,
+  shannon_coef_pvalue = pvalue_coef_shannon$`Pr(>|t|)`,
+  chao_coef = coef_chao$`fit_chao$coefficients[2]`,
+    chao_coef_pvalue = pvalue_coef_chao$`Pr(>|t|)`
+))
+
+}
+
+
+matrix_of_coefficients_man$shannon_pvalue_adj <- p.adjust(
+  as.numeric(matrix_of_coefficients_man$shannon_coef_pvalue), method = "BH")
+
+matrix_of_coefficients_man$chao_pvalue_adj <- p.adjust(
+  as.numeric(matrix_of_coefficients_man$chao_coef_pvalue), method = "BH")
+
+
+matrix_of_coefficients_man <- matrix_of_coefficients_man[,c("variable","shannon_coef","shannon_coef_pvalue","shannon_pvalue_adj", "chao_coef","chao_coef_pvalue"  ,  "chao_pvalue_adj" )]
+
+matrix_of_coefficients_man$shannon_pvalue_adj <- format(matrix_of_coefficients_man$shannon_pvalue_adj, scientific = FALSE)
+matrix_of_coefficients_man$chao_pvalue_adj <- format(matrix_of_coefficients_man$chao_pvalue_adj, scientific = FALSE)
+
+
+
+matrix_of_coefficients_man$shannon_coef_pvalue <- format(matrix_of_coefficients_man$shannon_coef_pvalue, scientific = FALSE)
+matrix_of_coefficients_man$chao_coef_pvalue <- format(matrix_of_coefficients_man$chao_coef_pvalue, scientific = FALSE)
+
+matrix_of_coefficients_man
+
+saveRDS(matrix_of_coefficients_man, "matrix_of_coefficients_man.rds")
+matrix_of_coefficients_man <- readRDS("matrix_of_coefficients_man.rds")
+```
+
+
+
+
+
+## merge
+
+```{r}
+
+matrix_of_coefficients_man <- readRDS("matrix_of_coefficients_man.rds")
+matrix_of_coefficients_wm <- readRDS("matrix_of_coefficients_wm.rds")
+matrix_of_coefficients <- readRDS("matrix_of_coefficients.rds")
+
+
+
+matrix_of_coefficients_merge <- rbind(matrix_of_coefficients,matrix_of_coefficients_wm )
+matrix_of_coefficients_merge <- rbind(matrix_of_coefficients_merge,matrix_of_coefficients_man )
+
+
+matrix_of_coefficients_merge$shannon_coef_pvalue <- as.numeric(matrix_of_coefficients_merge$shannon_coef_pvalue)
+matrix_of_coefficients_merge$chao_coef_pvalue <- as.numeric(matrix_of_coefficients_merge$chao_coef_pvalue)
+
+
+matrix_of_coefficients_merge[ , sapply(matrix_of_coefficients_merge, is.numeric)] <- 
+  round(matrix_of_coefficients_merge[ , sapply(matrix_of_coefficients_merge, is.numeric)], 3)
+
+
+
+write.xlsx(matrix_of_coefficients_merge, "figures/table_alpha_diversity_results.xlsx")
+matrix_of_coefficients_merge <- read.xlsx("figures/table_alpha_diversity_results.xlsx")
+```
+
+
+## normalitzar
+
+```{r}
+# 3 -Normalitzar coeficients
+## Heatmap de coeficients normalitzats:  normalitzar (entre -1 i 1) El color vermell= - , blau = +.
+
+library(pheatmap)
+
+
+# # eliminar unes variables:
+# matrix_of_coefficients_merge_sel <- matrix_of_coefficients_merge[matrix_of_coefficients_merge$variable != "alcohol_dos" , ]
+# matrix_of_coefficients_merge_sel <- matrix_of_coefficients_merge_sel[matrix_of_coefficients_merge_sel$variable != "predimed_cat_fec" , ]
+
+
+matrix_of_coefficients_merge_sel <- matrix_of_coefficients_merge
+
+
+
+
+# Normalitzar els coeficients de Shannon i chao - ormalized linear regression coefficients 
+#
+# normalize <- function(x) {
+#   # Reescalar els valors a l'interval [-1, 1] mantenint els signes
+#   2 * (x - min(x)) / (max(x) - min(x)) - 1
+# }
+
+
+normalize <- function(x) {
+  abs_max <- max(abs(x))
+  x / abs_max
+}
+
+# normalize <- function(x) {
+#   # Reescalar els valors a l'interval [-1, 1] mantenint els signes
+#   abs_max <- max(abs(x))  # Màxim valor absolut per mantenir el signe
+#   x / abs_max  # Dividir per màxim absolut per normalitzar a [-1, 1]
+# }
+
+
+
+
+matrix_of_coefficients_merge_sel$coef_shannon_normalized <- as.numeric(normalize(matrix_of_coefficients_merge_sel$shannon_coef))
+
+matrix_of_coefficients_merge_sel$coef_chao__normalized <- as.numeric(normalize(matrix_of_coefficients_merge_sel$chao_coef))
+
+rownames(matrix_of_coefficients_merge_sel) <- matrix_of_coefficients_merge_sel$variable
+
+
+```
+
+
+## plot - heatmap
+
+```{r fig.height= 8.5, fig.width=5.8}
+
+
+p_values <- melt(as.matrix(matrix_of_coefficients_merge_sel[, c("shannon_pvalue_adj", "chao_pvalue_adj")]))
+
+
+# Transformamos la matriz en un data frame largo
+df_long <- melt(as.matrix(matrix_of_coefficients_merge_sel[, c("coef_shannon_normalized", "coef_chao__normalized")]))
+
+
+# Afegeix una columna de p-values
+df_long$p_value <- p_values$value
+
+# Creem una nova columna amb els coeficients i un * si el p-value és significatiu
+df_long$label <- ifelse(df_long$p_value < 0.05, paste0(round(df_long$value, 2), "*"), round(df_long$value, 2))
+
+
+# Creamos el heatmap con ggplot2
+library(reshape2)
+heatmap <- ggplot(df_long, aes(x = Var2, y = Var1, fill = value)) +
+  geom_tile(color = "white", lwd = 0.6, linetype = 1) +
+  scale_fill_gradientn(colours = c("#692a34", "white", "#504580")) + 
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 0, hjust = 0.5, size = 12),  # Etiquetas horizontales
+        axis.text.y = element_text( size = 12), 
+        axis.title.x = element_blank(), 
+        axis.title.y = element_blank(),
+        panel.grid.major = element_blank(),                   # Eliminar les línies de graella
+        panel.grid.minor = element_blank(),                   # Eliminar les línies de graella menors
+         legend.position = "left") +
+ scale_x_discrete(position = "top", 
+                   labels = c("Shannon", "Chao")) +  # Col·loca l'eix X a sobre
+  labs(fill = "Normalized Coefficient") +               # Etiqueta de l'eix X i la barra de colors
+  geom_text(aes(label = label), color = "black", size = 4)
+
+
+heatmap
+
+
+saveRDS(df_long, "df_long.rds")
+```
+
+
+
+
+
+*#####################################################################
+#         VARIANCE (R2): beta diversity - variables
+*#####################################################################
+
+
+
+Objectiu: calcular: amount of variance explained by each clinical variable in the Bray–Curtis beta-diversity measure based on PERMANOVA models.
+
+realitzat amb qsub beta_R2_sp.sh
+
+
+## common
+
+
+```{r}
+
+# ATENCIÓ realitzat amb qsub beta_R2_sp.sh
+
+
+# BETA DIVERSITY - heatmap
+
+
+# 1 - calcul beta diversity - eucleadean distance 
+clr_dist <- vegan::vegdist(clr_abund, method = "euclidean") 
+
+
+## BETA DIVERSITY
+
+# aplicat beta_R2_sp.sh
+
+matrix_permanova
+# matrix_permanova <- data_frame()
+# 
+# for (var_name in colnames(covariates3)) {
+# # Crear el dataframe temporal amb la variable actual
+#  
+# res_adonis<-adonis2(clr_dist ~ covariates3[[var_name]] ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+# 
+# 
+# # res_perma <- pairwise.perm.manova(clr_dist, covariates2$Smoking_status,nperm=1000, p.method = "fdr")
+# 
+# # s batch: beta_R2_sp.sh
+# 
+# matrix_permanova <- rbind(matrix_permanova,data.frame(
+#   Variable = var_name,
+#   R2_adonis = data.frame(R2= res_adonis$R2[1]),
+#   p_values_adonis = data.frame(p_values = res_adonis$`Pr(>F)`[1])
+# ))
+# }
+
+
+
+```
+
+
+
+
+```{r}
+#saveRDS(matrix_permanova, "result_beta_R2_sp.rds")
+# read results from .sh
+
+#matrix_permanova <- readRDS("result_beta_R2_BEC_sp_comuns.rds")
+matrix_permanova <- readRDS("result_beta_R2_BEC_sp_comuns2.rds") # actualitzat
+
+
+matrix_permanova <- matrix_permanova[order(matrix_permanova$R2), ]
+matrix_permanova
+covariates3
+
+
+# pvalue ajustat
+matrix_permanova$p_adj_FDR <- p.adjust(
+  matrix_permanova$p_values, 
+  method = "BH")
+
+
+matrix_permanova <- saveRDS(matrix_permanova, "result_beta_R2_BEC_sp_comuns2.rds")
+  
+  
+```
+
+```{r}
+covariates3 <- readRDS("covariates3.rds")
+dispersion <- betadisper(clr_dist, covariates3$antibiotic)  # Canvia 'Antibiotics' segons la variable d'interès
+anova_dispersion <- anova(dispersion)  # Comprovar si la dispersió és significativa
+permutest_dispersion <- permutest(dispersion, permutations = 999)
+
+
+
+```
+
+
+## woman
+
+```{r}
+
+# realitzat aqui a R
+
+# BETA DIVERSITY - heatmap
+covariates_wm
+
+
+clr_abund_wm <- clr_abund[rownames(clr_abund) %in% rownames(covariates_wm) ,]
+clr_abund_wm <- clr_abund_wm[match(rownames(covariates_wm), rownames(clr_abund_wm)),]
+
+
+# 1 - calcul beta diversity - eucleadean distance 
+clr_dist_wm <- vegan::vegdist(clr_abund_wm, method = "euclidean") 
+
+
+## BETA DIVERSITY
+
+matrix_permanova_wm <- data_frame()
+
+for (var_name in colnames(covariates_wm)) {
+# Crear el dataframe temporal amb la variable actual
+ 
+res_adonis_wm<-adonis2(clr_dist_wm ~ covariates_wm[[var_name]] ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+
+# res_perma <- pairwise.perm.manova(clr_dist, covariates2$Smoking_status,nperm=1000, p.method = "fdr")
+
+matrix_permanova_wm <- rbind(matrix_permanova_wm,data.frame(
+  Variable = var_name,
+  R2_adonis = data.frame(R2= res_adonis_wm$R2[1]),
+  p_values_adonis = data.frame(p_values = res_adonis_wm$`Pr(>F)`[1])
+))
+}
+
+
+matrix_permanova_wm
+
+
+# pvalue ajustat
+matrix_permanova_wm$p_adj_FDR <- p.adjust(
+  matrix_permanova_wm$p_values, 
+  method = "BH")
+
+```
+
+
+```{r}
+saveRDS(matrix_permanova_wm, "result_beta_R2_sp_wm.rds")
+
+matrix_permanova_wm <- readRDS("result_beta_R2_sp_wm.rds")
+```
+
+
+
+## man
+
+```{r}
+
+# realitzat aqui a R
+
+# BETA DIVERSITY - heatmap
+covariates_man
+
+
+clr_abund_man <- clr_abund[rownames(clr_abund) %in% rownames(covariates_man) ,]
+clr_abund_man <- clr_abund_man[match(rownames(covariates_man), rownames(clr_abund_man)),]
+
+
+# 1 - calcul beta diversity - eucleadean distance 
+clr_dist_man <- vegan::vegdist(clr_abund_man, method = "euclidean") 
+
+
+## BETA DIVERSITY
+
+matrix_permanova_man <- data_frame()
+
+for (var_name in colnames(covariates_man)) {
+# Crear el dataframe temporal amb la variable actual
+ 
+res_adonis_man<-adonis2(clr_dist_man ~ covariates_man[[var_name]] ,p.adjust.m = "fdr",permutations=9999, parallel = 20, na.action=na.omit) 
+
+# res_perma <- pairwise.perm.manova(clr_dist, covariates2$Smoking_status,nperm=1000, p.method = "fdr")
+
+matrix_permanova_man <- rbind(matrix_permanova_man,data.frame(
+  Variable = var_name,
+  R2_adonis = data.frame(R2= res_adonis_man$R2[1]),
+  p_values_adonis = data.frame(p_values = res_adonis_man$`Pr(>F)`[1])
+))
+}
+
+
+matrix_permanova_man
+
+
+# pvalue ajustat
+matrix_permanova_man$p_adj_FDR <- p.adjust(
+  matrix_permanova_man$p_values, 
+  method = "BH")
+
+
+```
+
+
+```{r}
+saveRDS(matrix_permanova_man, "result_beta_R2_sp_man.rds")
+
+matrix_permanova_man <- readRDS("result_beta_R2_sp_man.rds")
+```
+
+
+
+## merge
+
+
+```{r}
+
+matrix_permanova_man <- readRDS("result_beta_R2_sp_man.rds")
+matrix_permanova_wm <- readRDS("result_beta_R2_sp_wm.rds")
+matrix_permanova <- readRDS("result_beta_R2_BEC_sp_comuns2.rds")
+
+
+matrix_permanova_merge <- rbind(matrix_permanova , matrix_permanova_wm, matrix_permanova_man)
+
+saveRDS(matrix_permanova_merge, "result_beta_R2_BEC_sp.rds")
+```
+
+
+## BARPLOT - R2
+
+
+
+### Prep dades
+
+```{r}
+#matrix_permanova <- readRDS("result_beta_R2_sp.rds")
+matrix_permanova_merge <- readRDS("result_beta_R2_BEC_sp.rds")
+
+```
+
+
+```{r fig.height=8, fig.width=6}
+length(matrix_permanova$Variable)
+
+
+
+matrix_permanova_merge$Variable
+
+var_Diseases <-c("Heart_attack_rv24"     , "Psoriasis_rv24" , "Stroke_rv24", "Asma_rv24",  "Arthritis_rv24",    "Autoimmune_diseases_rv24"  , "Angina_rv24","cancer_rv24" ,  "CRC_rv24","Rinitis_rv24", "Cardiobascular_disease_rv24" ,     "Helicobacter_rv24","Respiratory_diseases_rv24"   , "Diabetes_rv24","EPOC_rv24"   ,  "adenoma_polyp_rv24"    , "IBD"  ,   "Digestive_disease_rv24"       )
+var_Demographic <-c("Exposome_urbanization"   , "Studies"     , "Ethnicity" ,  "Age", "Sex" )
+var_Medications <-c("last_week_probiotic"   , "last_week_prebiotic"  ,"antibiotics" , "med_category"   )
+var_Risk_factor <-c("Hypercholesterolemia_rv24" ,"bmi" ,  "HTA_rv24"  )
+var_Lifestyle <-c("phyA_mets_week_rv"  ,"Sedentarisme_laborable_tiempo_fw",   "Alcohol_consumption", "smoking_habit_rv",   "diet_score_weighted"       )
+var_Women_health <-c("Age_st_menarche","Breast_other","Breast_cyst_rv",
+ "Oral_contraceptive_rv","Hormone_replacement_therapy_rv","Fibroadenoma_rv24",
+ "BC_rv24","Breast_disease_rv24"  )
+var_man_health <-c( "PC_rv24"     )
+
+
+               
+
+matrix_permanova_merge$group <- NA 
+matrix_permanova_merge$group[matrix_permanova_merge$Variable %in% var_Diseases] <- "Diseases"
+matrix_permanova_merge$group[matrix_permanova_merge$Variable %in% var_Demographic] <- "Demographic"
+matrix_permanova_merge$group[matrix_permanova_merge$Variable %in% var_Medications] <- "Medications / supplements"
+matrix_permanova_merge$group[matrix_permanova_merge$Variable %in% var_Risk_factor] <- "Risk factor"
+matrix_permanova_merge$group[matrix_permanova_merge$Variable %in% var_Lifestyle] <- "Lifestyle / diet"
+matrix_permanova_merge$group[matrix_permanova_merge$Variable %in% var_Women_health] <- "Women health"
+matrix_permanova_merge$group[matrix_permanova_merge$Variable %in% var_man_health] <- "Men health"
+
+
+  
+#   "Diseases"
+# "Risk factor"
+# "Medications / supplements"
+#  "Lifestyle / diet"
+#  "Demographic"
+#  "Women health"
+#  "Men health"
+ 
+table(matrix_permanova_merge$group)
+# Demographic                  Diseases          Lifestyle / diet Medications / supplements 
+#                         5                        19                         5                         4 
+#                Men health               Risk factor              Women health 
+#                         1                         3                         8 
+```
+
+
+```{r}
+# save xl
+library(openxlsx)
+write.xlsx(matrix_permanova_merge, "figures/table_beta_diversity_results.xlsx")
+matrix_permanova_merge <- read.xlsx("figures/table_beta_diversity_results.xlsx")
+```
+
+
+
+
+```{r}
+# selecció de dades
+matrix_permanova_merge
+
+# SEDENTARIO_LABORABLE_TIEMPO	Temps assegut o reclinat en un dia laborable
+
+matrix_permanova_sel <- matrix_permanova_merge
+
+## re- anomenar
+matrix_permanova_sel$Variable
+matrix_permanova_sel$new_name <- c("Probiotic","Psoriasis","Heart attack","Autoimmune diseases","Prebiotic","Arthritis","Asthma","Cardiovascular disease","Physical activity / week","Stroke","Angina","CRC" ,"Hypercholesterolemia","Rinitis","Cancer","Sedentary occupation","IBD","Ethnicity","Respiratory diseases","Helicobacter","Exposome urbanization","Diabetes","EPOC","Adenoma / polyps","Studies", "HTA","Alcohol consumption","Age","Sex","Digestive disease","BMI","Antibiotics","Smoking habit","Diet score", "Medication", "Age at menarche","Breast other","Breast cyst","Oral contraceptive","Hormone replacement therapy"  , "Fibroadenoma","BC","Breast disease","PC"  )
+  
+
+ 
+matrix_permanova_sel
+
+```
+
+
+
+```{r}
+# ordenar R2
+library(dplyr)
+ matrix_permanova_sel <- matrix_permanova_sel %>%
+  arrange(desc(R2))
+
+
+c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+
+library(ggplot2)
+
+# barploggplot2# barplot
+barplot_beta <- ggplot(matrix_permanova_sel, aes(x = reorder(new_name, R2), y = R2, fill = group)) + 
+  geom_bar(stat = "identity", color = "black", size = 0.5, width = 0.84) + 
+  geom_text(aes(y = R2  + 0.0001, label = ifelse(p_adj_FDR <= 0.05, "*", "")), size = 7, vjust = 0.75) + 
+  scale_fill_manual(name = "", values = c( "salmon3", "#E37E00FF", "lightgrey", "#a39dbf",
+                                           "#66915d", "#D9AD29FF", "#504580" )) + 
+  theme_classic() +
+  scale_y_continuous(position = "right", expand = c(0.02, 0)) +
+  theme(
+    # axis.text.y = element_blank(), 
+    #     axis.ticks.y = element_blank(),
+    #     axis.line.y = element_blank(),
+        legend.position = c(0.85, 0.3),
+        legend.text = element_text(size = 12),
+        text = element_text(size = 16),
+        axis.line.x = element_line()) + 
+  xlab("") +
+  ylab("R2") + 
+  coord_flip()
+  
+  
+barplot_beta
+
+
+
+
+jpeg("figures/barplot_beta_BEC_sp.jpeg",width=8,height=8.5,units="in",res=300)
+barplot_beta
+dev.off()
+
+
+
+```
+
+
+```{r}
+
+# no names
+barplot_beta_nm <- ggplot(matrix_permanova_sel, aes(x = reorder(new_name, R2), y = R2, fill = group)) + 
+  geom_bar(stat = "identity", color = "black", size = 0.5, width = 0.84) + 
+  geom_text(aes(y = R2  + 0.0001, label = ifelse(p_adj_FDR <= 0.05, "*", "")), size = 7, vjust = 0.75) + 
+  scale_fill_manual(name = "", values = c( "salmon3", "#E37E00FF", "lightgrey", "#a39dbf",
+                                           "#66915d", "#D9AD29FF", "#504580" )) + 
+  theme_classic() +
+  scale_y_continuous(position = "right", expand = c(0.02, 0)) +
+  theme(
+    axis.text.y = element_blank(),
+        axis.ticks.y = element_blank(),
+        axis.line.y = element_blank(),
+        legend.position = c(0.85, 0.3),
+        legend.text = element_text(size = 12),
+        text = element_text(size = 16),
+        axis.line.x = element_line()) + 
+  xlab("") +
+  ylab("R2") + 
+  coord_flip()
+  
+
+jpeg("figures/barplot_beta_BEC_sp_noname.jpeg",width=8,height=8.5,units="in",res=300)
+barplot_beta_nm
+dev.off()
+```
+
+
+
+
+*####################
+# MERGE RESULTS
+*###################
+
+
+```{r fig.height=8, fig.width=10}
+
+# Prep data
+df_long <- readRDS( "df_long.rds") 
+# new_var
+table(df_long$Var1 %in% matrix_permanova_sel$Variable)
+table(matrix_permanova_sel$Variable %in% df_long$Var1  )
+
+
+table(is.na(df_long$Var1))
+
+df_long_sel <- merge(df_long, matrix_permanova_sel[, c("Variable", "new_name")], by.x = "Var1", by.y = "Variable", all.x = TRUE)
+
+#$new_name <- df_long_sel[df_long_sel$Var1 == matrix_permanova_sel$Variable ]
+
+
+
+
+# ordenar heatmap
+matrix_permanova_sel <- matrix_permanova_sel[order(matrix_permanova_sel$R2, decreasing = T),]
+
+df_long_sel <- df_long_sel[
+  order(match(df_long_sel$new_name, matrix_permanova_sel$new_name)),
+]
+df_long_sel$Var1 <- factor(df_long_sel$Var1, levels = rev(matrix_permanova_sel$Variable))
+df_long_sel$new_name <- factor(df_long_sel$new_name, levels = rev(matrix_permanova_sel$new_name))
+df_long_sel
+```
+
+
+
+```{r, fig.height= 10, fig.width= 8 }
+# PLOT
+
+
+heatmap <- ggplot(df_long_sel, aes(x = Var2, y = new_name, fill = value)) +
+  geom_tile(color = "white", lwd = 0.6, linetype = 1) +
+  scale_fill_gradientn(colours = c("#692a34", "white", "#504580")) + 
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 0, hjust = 0.5, size = 12),  # Etiquetas horizontales
+        axis.text.y = element_text( size = 12), 
+        axis.title.x = element_blank(), 
+        axis.title.y = element_blank(),
+        panel.grid.major = element_blank(),                   # Eliminar les línies de graella
+        panel.grid.minor = element_blank(),                   # Eliminar les línies de graella menors
+         legend.position = "left") +
+ scale_x_discrete(position = "top", 
+                   labels = c("Shannon", "Chao")) +  # Col·loca l'eix X a sobre
+  labs(fill = "Normalized Coefficient") +               # Etiqueta de l'eix X i la barra de colors
+  geom_text(aes(label = label), color = "black", size = 4)
+
+
+
+
+jpeg("figures/heatmap_alpha_BEC_sp.jpeg",width=5.8,height=8.5,units="in",res=300)
+heatmap
+dev.off()
+
+heatmap
+
+```
+
+

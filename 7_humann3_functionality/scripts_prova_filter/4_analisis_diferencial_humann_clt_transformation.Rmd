@@ -1,0 +1,2270 @@
+---
+title: "1_clusters"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+R studi -> ondemand
+
+
+HumanN3 protocol:
+1.	Executar HumanN3. Per cadascuna de les mostres.
+2.	Normalize the abundance output files
+3.	Join the output files (gene families and abundance) from the HUMAnN runs from all samples into three files
+
+A) ANCOMBC nomes funions (agrupades) - HEATMAP
+B) Forest plot - de les funions importants. Quines son les especies / generes importans.
+
+
+
+
+
+```{r include=FALSE}
+
+
+library(vegan)
+library(cluster)
+library(factoextra)
+library(scales)
+library(tibble)
+library(phyloseq)
+library(dplyr )
+library(tidyr
+)
+
+```
+
+
+
+
+```{r}
+
+
+setwd("/mnt/nas-0/hydra/ubs/shared/projects/microbiome/GCATmb/7_humann3_functionality")
+```
+
+
+
+*################################*
+# 0 Càrrega de les dades  
+*################################*
+
+
+```{r}
+# Load data
+
+library(readr)
+go_named <-read_tsv("GCATmb_1300_genefamilies_cpm_go_named.tsv", col_types = cols())
+
+go_named_unstrat <-read_tsv("GCATmb_1300_genefamilies_cpm_go_named_estrat.tsv/GCATmb_1300_genefamilies_cpm_go_named_unstratified.tsv", col_types = cols())
+
+# cluster data:
+cluster_data <- readRDS("../6_clusters/data_sample_cluster.rds")
+
+
+
+```
+
+
+## netejar strat sp
+
+```{r}
+
+# neteja ID taula humann3
+go_named <- as.data.frame(go_named)
+colnames(go_named)[1] <- "Gene_Family"
+
+rownames(go_named) <- go_named$Gene_Family
+go_named <- go_named[ , -1]
+
+
+
+colnames(go_named) <- gsub("_.*", "", colnames(go_named))
+colnames(go_named) <- gsub(".$*", "", colnames(go_named))
+
+```
+```{r}
+# estratificar rownames en : funcio GO_ID | GO_description | Genus | species
+
+library(dplyr)
+library(tidyr)
+
+rows <- rownames(go_named)   # aquí df és el teu dataframe amb aquests rownames
+
+# Convertim a tibble
+df_split <- tibble(raw = rows) %>%
+  # Separem primer per "|" (GO info | taxo info)
+  separate(raw, into = c("GO_block", "Taxo_block"), sep = "\\|", fill = "right") %>%
+  
+  # Separem la part GO:0000009: [MF] alpha-1,6-mannosyltransferase activity
+  separate(GO_block, into = c("GO_ID", "GO_description"), sep = " ", extra = "merge", fill = "right") %>%
+ 
+  # Netegem GO_ID (per treure dos punts finals si hi són)
+  mutate(GO_ID = sub(":$", "", GO_ID)) %>%
+  
+  # Ara separem la part taxonòmica si existeix
+  separate(Taxo_block, into = c("Genus", "Species"), sep = "\\.s__", fill = "right") %>%
+  
+  # Netegem prefixos de genus (g__) i unclassified
+  mutate(
+    Genus = sub("^g__", "", Genus),
+    Species = ifelse(is.na(Species), "", Species)
+  )
+
+# Exemple resultat
+head(df_split, 15)
+
+df_split <- as.data.frame(df_split)
+rownames(df_split) <- rows
+
+
+
+# separar grup GO
+library(stringr)
+# Separem la part del grup (entre [ ]) i la descripció
+ df_split <- df_split %>% mutate(
+    GO_group = str_extract(GO_description, "\\[.*?\\]"),
+    GO_description = str_replace(GO_description, "\\[.*?\\]\\s*", "")
+  ) %>%
+  
+  # Netegem GO_group (treure claudàtors)
+  mutate(
+    GO_group = str_replace_all(GO_group, "\\[|\\]", "")
+  ) 
+    
+colnames(df_split)
+df_split <- df_split[,c(1,5,2:4)]
+df_split <- as.data.frame(df_split)
+rownames(df_split) <- rownames(go_named)
+
+
+saveRDS(df_split, "GO_names_split.rds") # no saved clr
+df_split <- readRDS("GO_names_split.rds")
+
+
+```
+
+
+## Filtrar sp
+
+Filtre JM
+
+```{r}
+# Filtratge especies: -> almenys el 5% de les mostres amb abundància relativa >0.1%
+
+
+# FIltre JM:
+# Matrix filter
+# filter_matrix = function(count_matrix, relabundance_filter = 0.001, nsamples_filter = 1){
+#   # species in columns
+#   relabundance_matrix = t(apply(count_matrix, 1, function(x) {return(x/sum(x))}))
+#   keep = apply(relabundance_matrix, 2, function(x) {return(length(which(x > relabundance_filter)))})
+#   keep = names(keep[keep >= nsamples_filter])
+#   return(count_matrix[, keep])
+# }
+# 
+# # species
+# abund_filt <- filter_matrix(go_named_t,nsamples_filter = ceiling(nrow(go_named_t)*0.05)) 
+
+# realitzat a Data_transformation.
+abund_filt_sp <- readRDS("../4_diversity_analysis/0_data_transformation/abund_filt_sp.rds")
+
+sp_keep <- colnames(abund_filt_sp)
+
+
+
+# llistat comparatiu genere
+#df_split
+
+
+# comparativa generes filtrats - generes humann3
+
+table(sp_keep %in% df_split$Species)
+# FALSE  TRUE 
+#   409    93 
+sp_keep[!sp_keep %in% df_split$Species]
+
+# per sp complicat. extreure generes
+
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC_net.rds")
+
+
+ps_sub <- prune_taxa(tax_table(phylo)[, "Species"] %in% sp_keep, phylo)
+genus_names <- as.data.frame(tax_table(ps_sub))
+genus_names <- genus_names$Genus
+genus_names <- unique(genus_names) # 183
+
+df_split_genus <- unique(df_split$Genus) # 222
+
+# camparativa
+table(genus_names %in% df_split_genus)
+# FALSE  TRUE 
+#   127    56
+
+
+#quins falten:
+genus_names[!genus_names %in% df_split_genus]
+# no clasificats: UMGS / UBA /UCG / CAG / "51-20"    / "AM51-8" / "BX12"
+
+# a localitzar: 
+# "Acetatifactor"     -   "Firmicutes_unclassified" 
+#  "Agathobacter"*          [90] "Eubacterium"         
+# "Anaerobutyricum"      - Eubacterium" 
+# "Anaerosacchariphilus"
+# "Angelakisella"     - "Ruminococcaceae_unclassified"    
+# "Bariatricus"    - 
+# Duodenibacillus
+# Dysosmobacter
+# Ellagibacter
+# Enterocloster* - Clostridium / Lachnoclostridium
+# Evtepia
+# Faecalibacillus
+# Mailhella
+# Mediterraneibacter - Clostridium
+# Negativibacillus - Clostridium
+# Neobittarella
+# Phocaeicola* - Bacteroides
+# Prevotellamassilia
+# Ruminiclostridium - Clostridium
+# Tidjanibacter
+
+genus_names <- c(genus_names, c("Eubacterium","Clostridium" , "Lachnoclostridium", "Clostridium" , "Bacteroides"))
+genus_names <- unique(genus_names)
+
+# sleccio
+df_split_sel <- df_split[df_split$Genus %in% genus_names,   ]
+
+
+df_split_sel
+
+go_named_filt <- go_named[rownames(go_named) %in% rownames(df_split_sel),]
+# 429,431
+
+
+# comparativa ID de - seleccio mostres a estudiar
+
+cluster_data
+
+
+table(rownames(cluster_data) %in% colnames(go_named_filt))
+# TRUE 
+# 1292 
+
+table(  colnames(go_named_filt)%in% rownames(cluster_data))
+
+go_named_sel <- go_named_filt[,colnames(go_named_filt) %in% rownames(cluster_data) ]
+
+table(identical(colnames(go_named_sel) ,rownames(cluster_data)))
+
+
+
+saveRDS(go_named_sel, "go_named_sel.rds") # no saved clr
+go_named_sel <- readRDS("go_named_sel.rds")
+
+dim(go_named_sel) # 429431 sp - 1292 mostres
+```
+
+```{r}
+go_named_sel <- readRDS("go_named_sel.rds")
+```
+
+
+## Netejar go_named_unstrat
+
+```{r}
+
+go_named_unstrat
+
+
+# neteja ID taula humann3
+go_named_unstrat <- as.data.frame(go_named_unstrat)
+colnames(go_named_unstrat)[1] <- "Gene_Family"
+
+rownames(go_named_unstrat) <- go_named_unstrat$Gene_Family
+go_named_unstrat <- go_named_unstrat[ , -1]
+
+
+# colnames
+colnames(go_named_unstrat) <- gsub("_.*", "", colnames(go_named_unstrat))
+colnames(go_named_unstrat) <- gsub(".$*", "", colnames(go_named_unstrat))
+
+go_named_unstrat
+
+
+```
+
+
+
+
+```{r}
+# dades_funcio:
+
+# estratificar rownames en : funcio GO_ID | GO_group |GO_description 
+rownames(go_named_unstrat)
+
+library(dplyr)
+library(tidyr)
+library(stringr )
+
+rows <- rownames(go_named_unstrat)   # aquí df és el teu dataframe amb aquests rownames
+
+# Convertim a tibble
+df_parsed <- tibble(raw = rows) %>%
+  # Separem el primer camp (GO:xxxx: [XX] desc)
+  separate(raw, into = c("GO_ID", "rest"), sep = ": ", extra = "merge", fill = "right") %>%
+  
+  # Separem la part del grup (entre [ ]) i la descripció
+  mutate(
+    GO_group = str_extract(rest, "\\[.*?\\]"),
+    GO_description = str_replace(rest, "\\[.*?\\]\\s*", "")
+  ) %>%
+  
+  # Netegem GO_group (treure claudàtors)
+  mutate(
+    GO_group = str_replace_all(GO_group, "\\[|\\]", "")
+  ) %>%
+  
+  select(GO_ID, GO_group, GO_description)
+
+# Exemple resultat
+head(df_parsed, 15)
+
+df_parsed <- as.data.frame(df_parsed)
+rownames(df_parsed) <- rows
+
+saveRDS(df_parsed, "GO_names_split_unestrat.rds")
+
+```
+
+
+```{r}
+df_parsed <- readRDS("GO_names_split_unestrat.rds")
+```
+
+
+```{r}
+# selecció
+
+# df_parsed
+# go_named_unstrat
+
+df_split_sel$GO_unstrat <- paste0(df_split_sel$GO_ID, ": " , "[",df_split_sel$GO_group,"] ", df_split_sel$GO_description) 
+
+saveRDS(df_split_sel, "df_split_sel.rds")
+
+
+# selecció df_parsed_sel
+table(df_split_sel$GO_unstrat %in% rownames(df_parsed))
+# FALSE   TRUE 
+#   3313 426118 
+
+df_parsed_sel <- df_parsed[rownames(df_parsed) %in% df_split_sel$GO_unstrat, ]
+# 4,943
+saveRDS(df_parsed_sel, "df_parsed_sel.rds")
+
+# selecció go_named_unstrat_sel
+table(df_split_sel$GO_unstrat %in% rownames(go_named_unstrat))
+# FALSE   TRUE 
+#   3313 426118 
+
+go_named_unstrat_sel <- go_named_unstrat[rownames(go_named_unstrat) %in% df_split_sel$GO_unstrat, ]
+# 4,943
+
+
+```
+
+
+
+
+
+
+*################################*
+# 1) ANCOMBC - funcio - GO
+*################################*
+
+Analisis de funcions diferencials entre clusters. A plotejar en heatmap. Les funcions estan agrupades es a dir no fa diferencies entre especies.
+
+
+*ATENCIo* s'hauria de abundància relativa mínima (0.1%) en almenys un percentatge de mostres (aquí 5%). Pero com despres ja es fa una subseleccio de moment NO aplicat
+
+```{r}
+
+# Dades a utilitzar
+# df_parsed_sel
+# go_named_unstrat_sel
+# cluster_data
+
+
+table(identical(rownames(go_named_unstrat_sel), rownames(df_parsed_sel)))
+
+
+# selecio mostres a estudi:
+table((colnames(go_named_unstrat_sel)%in% rownames(cluster_data) ))
+go_named_unstrat_sel <- go_named_unstrat_sel[, colnames(go_named_unstrat_sel)%in% rownames(cluster_data) ]
+
+
+
+
+
+```
+
+
+```{r}
+library(ANCOMBC)
+
+# preparar dades
+otu_table <- as.data.frame(t(go_named_unstrat_sel))  # files: mostres, columnes: funcions
+
+saveRDS(otu_table, "otu_table.rds")
+
+
+
+# crear un phyloseq object
+otu <- otu_table(as.matrix(go_named_unstrat_sel), taxa_are_rows = TRUE)
+table(identical(colnames(go_named_unstrat_sel),rownames(cluster_data) ))
+# TRUE 
+#    1
+
+sample_data <- sample_data(cluster_data)
+
+ps_go <- phyloseq(otu, sample_data)
+saveRDS(ps_go, "ps_go.rds")
+```
+
+
+```{r}
+
+# REF 1
+
+sample_data(ps_go)$Cluster_aju <- factor(sample_data(ps_go)$Cluster_aju,                                   levels = c("1" , "2", "3"))
+
+res <- ancombc(
+  data = ps_go,
+  formula = "Cluster_aju + Sex + Age",
+  p_adj_method = "fdr",
+  lib_cut = 0,
+  group = "Cluster_aju",
+  struc_zero = TRUE,
+  neg_lb = TRUE,
+  tol = 1e-5,
+  max_iter = 100,
+  conserve = TRUE,
+  alpha = 0.05,
+  global = TRUE
+)
+
+table(sample_data(ps_go)$Cluster_aju)
+# cluster_1 cluster_2 cluster_3 
+#      440       509       343 
+      
+
+### REFERENCIA CLUSTER_1 ajustant per edat i sexe:
+
+saveRDS(res, "ancom_res_ref_1.rds")
+res
+
+```
+
+
+
+
+```{r}
+
+# REF 2
+
+sample_data(ps_go)$Cluster_aju <- factor(sample_data(ps_go)$Cluster_aju,                                   levels = c("2" , "1", "3"))
+
+res2 <- ancombc(
+  data = ps_go,
+  formula = "Cluster_aju + Sex + Age",
+  p_adj_method = "fdr",
+  lib_cut = 0,
+  group = "Cluster_aju",
+  struc_zero = TRUE,
+  neg_lb = TRUE,
+  tol = 1e-5,
+  max_iter = 100,
+  conserve = TRUE,
+  alpha = 0.05,
+  global = TRUE
+)
+
+
+      
+
+### REFERENCIA CLUSTER_1 ajustant per edat i sexe:
+
+saveRDS(res2, "ancom_res_ref_2.rds")
+
+
+```
+
+
+
+```{r}
+
+# REF 2
+
+sample_data(ps_go)$Cluster_aju <- factor(sample_data(ps_go)$Cluster_aju,                                   levels = c("3" , "1", "2"))
+
+res3 <- ancombc(
+  data = ps_go,
+  formula = "Cluster_aju + Sex + Age",
+  p_adj_method = "fdr",
+  lib_cut = 0,
+  group = "Cluster_aju",
+  struc_zero = TRUE,
+  neg_lb = TRUE,
+  tol = 1e-5,
+  max_iter = 100,
+  conserve = TRUE,
+  alpha = 0.05,
+  global = TRUE
+)
+
+
+      
+
+### REFERENCIA CLUSTER_1 ajustant per edat i sexe:
+
+saveRDS(res3, "ancom_res_ref_3.rds")
+
+
+```
+
+
+
+
+
+```{r}
+# read ANCOMBC results:
+
+res1 <- readRDS("ancom_res_ref_1.rds")
+res2 <- readRDS("ancom_res_ref_2.rds")
+res3 <- readRDS("ancom_res_ref_3.rds")
+
+
+# estyracio resultats segons comparativa
+
+global_res <-res1$res$diff_abn
+ancom_true_1_vs_2 <- global_res[global_res$Cluster_aju2 == "TRUE",] # 2158 / 
+ancom_true_1_vs_3 <- global_res[global_res$Cluster_aju3 == "TRUE",] # 2675     / 
+
+
+global_res_2 <-res2$res$diff_abn
+ancom_true_2_vs_3 <- global_res_2[global_res_2$Cluster_aju3 == "TRUE",] # 2239     / 
+ancom_true_2_vs_1 <- global_res_2[global_res_2$Cluster_aju1 == "TRUE",] # 
+
+
+global_res_3 <-res3$res$diff_abn
+ancom_true_3_vs_1 <- global_res_3[global_res_3$Cluster_aju1 == "TRUE",] #  / 
+ancom_true_3_vs_2 <- global_res_3[global_res_3$Cluster_aju2 == "TRUE",] # 
+
+```
+
+
+
+```{r}
+# COMPARACIO entre GRUPS
+
+table(ancom_true_1_vs_2$taxon %in% ancom_true_1_vs_3$taxon) 
+# FALSE  TRUE 
+#   442  1716 
+
+
+
+
+table(ancom_true_1_vs_2$taxon %in% ancom_true_2_vs_3$taxon) 
+# FALSE  TRUE 
+# 639  1519 
+
+
+
+table(ancom_true_1_vs_3$taxon %in% ancom_true_2_vs_3$taxon) 
+# FALSE  TRUE 
+# 842  1833 
+
+
+
+
+# veendiagram
+
+library(ggvenn)
+
+# Crear un data frame amb les teves llistes
+df <- list(
+  clu_1_vs_2 = ancom_true_1_vs_2$taxon,
+  clu_1_vs_3 = ancom_true_1_vs_3$taxon,
+  clu_2_vs_3 = ancom_true_2_vs_3$taxon
+)
+
+# Generar el Venn amb ggvenn
+ggvenn(df,        fill_color = c("#a39dbf"   ,   "#D9AD29FF"  ,  "salmon3"   ))
+
+```
+
+## a ancom results
+
+```{r}
+
+
+# llistats de clusters. Elements caracteristiques de cadascun dels cluster vs els altres dos  
+
+sp_diff_cluster_1 <- intersect(ancom_true_1_vs_2$taxon, ancom_true_1_vs_3$taxon)
+length(sp_diff_cluster_1) # 1716
+
+sp_diff_cluster_2 <- intersect(ancom_true_2_vs_1$taxon, ancom_true_2_vs_3$taxon)
+length(sp_diff_cluster_2) # 1716
+
+sp_diff_cluster_3 <- intersect(ancom_true_3_vs_1$taxon, ancom_true_3_vs_2$taxon)
+length(sp_diff_cluster_3) #1833
+
+```
+ 
+ 
+```{r}
+ # llistats de clusters. Elements diferencials no coincidents
+
+global_res <-res1$res$diff_abn
+ancom_true_1_vs_2_3 <- global_res[global_res$Cluster_aju2 == "TRUE" | global_res$Cluster_aju3 == "TRUE",] #
+sp_diff_cluster_1 <- ancom_true_1_vs_2_3$taxon
+length(sp_diff_cluster_1) # 3117
+
+
+global_res_2 <-res2$res$diff_abn
+ancom_true_2_vs_3_1 <- global_res_2[global_res_2$Cluster_aju3 == "TRUE" | global_res_2$Cluster_aju1 == "TRUE",] 
+sp_diff_cluster_2 <- ancom_true_2_vs_3_1$taxon
+length(sp_diff_cluster_2) # 2878
+
+
+global_res_3 <-res3$res$diff_abn
+ancom_true_3_vs_1_2 <- global_res_3[global_res_3$Cluster_aju1 == "TRUE" | global_res_3$Cluster_aju2 == "TRUE",] # 3123 / 8893
+sp_diff_cluster_3 <- ancom_true_3_vs_1_2$taxon
+length(sp_diff_cluster_3) # 3081
+
+
+
+```
+
+
+```{r echo=FALSE}
+
+# sp_diff_cluster_1
+
+# pval_____________________________________________________
+p_value <- res1$res$p_val
+p_value <- p_value[p_value$taxon %in% c(sp_diff_cluster_1 ),]
+
+p_value$`(Intercept)` <- NULL
+p_value$SexFemale <- NULL
+p_value$Age <- NULL
+colnames(p_value)
+
+colnames(p_value) <- c("taxon", "clu1_vs2_pval", "clu1_vs3_pval")
+
+
+# q_val_____________________________________________________
+p_value_aj <- res1$res$q_val
+p_value_aj <- p_value_aj[p_value_aj$taxon %in% sp_diff_cluster_1,]
+colnames(p_value_aj)
+
+p_value_aj$`(Intercept)` <- NULL
+p_value_aj$SexFemale <- NULL
+p_value_aj$Age <- NULL
+
+colnames(p_value_aj) <- c("taxon", "clu1_vs2_qval", "clu1_vs3_qval")
+
+
+
+
+# lfc_____________________________________________________
+lfc_aj <- res1$res$lfc
+lfc_aj <- lfc_aj[lfc_aj$taxon %in% sp_diff_cluster_1 ,]
+
+
+lfc_aj$`(Intercept)` <- NULL
+lfc_aj$SexFemale <- NULL
+lfc_aj$Age <- NULL
+colnames(lfc_aj)
+colnames(lfc_aj) <- c("taxon", "clu1_vs2_lfc_aj", "clu1_vs3_lfc_aj")
+
+
+
+# se_____________________________________________________
+se_aj <- res1$res$se
+se_aj <- se_aj[lfc_aj$taxon %in% sp_diff_cluster_1,]
+
+se_aj$`(Intercept)` <- NULL
+se_aj$SexFemale <- NULL
+se_aj$Age <- NULL
+colnames(se_aj)
+
+
+colnames(se_aj) <- c("taxon","clu1_vs2_se", "clu1_vs3_se")
+
+
+
+
+sp_diff_cluster_1_res <- merge(p_value,p_value_aj, by = "taxon" )
+sp_diff_cluster_1_res <- merge(sp_diff_cluster_1_res,lfc_aj, by = "taxon" )
+sp_diff_cluster_1_res <- merge(sp_diff_cluster_1_res,se_aj, by = "taxon" )
+
+
+sp_diff_cluster_1_res <- sp_diff_cluster_1_res[order(sp_diff_cluster_1_res$clu1_vs2_qval ), ]
+sp_diff_cluster_1_res
+
+
+
+sp_diff_cluster_1_res[order(-abs(sp_diff_cluster_1_res$clu1_vs2_lfc_aj)), ]
+
+
+rownames(sp_diff_cluster_1_res) <- NULL
+sp_diff_cluster_1_res
+
+
+
+
+df_parsed$GO <-rownames(df_parsed)
+sp_diff_cluster_1_res <- merge(df_parsed, sp_diff_cluster_1_res, by.x = "GO", by.y = "taxon", all.y = T)
+
+
+
+# arrodonir numeració:
+
+library(dplyr)
+
+sp_diff_cluster_1_res <- sp_diff_cluster_1_res %>%
+  mutate(across(c( clu1_vs2_pval, clu1_vs3_pval, clu1_vs2_qval, clu1_vs3_qval  ), ~ format(., scientific = TRUE)))
+
+
+library(openxlsx)
+
+write.xlsx(sp_diff_cluster_1_res, "figures/GO_diff_ANCOM_cluster_1_res.xlsx")
+
+```
+
+
+
+
+
+```{r echo=FALSE}
+
+# sp_diff_cluster_2
+
+# pval_____________________________________________________
+p_value <- res2$res$p_val
+p_value <- p_value[p_value$taxon %in% c(sp_diff_cluster_2 ),]
+
+p_value$`(Intercept)` <- NULL
+p_value$SexFemale <- NULL
+p_value$Age <- NULL
+colnames(p_value)
+
+colnames(p_value) <- c("taxon", "clu2_vs3_pval", "clu2_vs1_pval")
+
+
+
+# q_val_____________________________________________________
+p_value_aj <- res2$res$q_val
+p_value_aj <- p_value_aj[p_value_aj$taxon %in% sp_diff_cluster_2,]
+colnames(p_value_aj)
+
+p_value_aj$`(Intercept)` <- NULL
+p_value_aj$SexFemale <- NULL
+p_value_aj$Age <- NULL
+
+colnames(p_value_aj) <- c("taxon", "clu2_vs3_qval", "clu2_vs1_qval")
+
+
+
+
+# lfc_____________________________________________________
+lfc_aj <- res2$res$lfc
+lfc_aj <- lfc_aj[lfc_aj$taxon %in% sp_diff_cluster_2 ,]
+
+
+lfc_aj$`(Intercept)` <- NULL
+lfc_aj$SexFemale <- NULL
+lfc_aj$Age <- NULL
+colnames(lfc_aj)
+colnames(lfc_aj) <- c("taxon", "clu2_vs3_lfc_aj", "clu2_vs1_lfc_aj")
+
+
+
+# se_____________________________________________________
+se_aj <- res2$res$se
+se_aj <- se_aj[lfc_aj$taxon %in% sp_diff_cluster_2,]
+
+se_aj$`(Intercept)` <- NULL
+se_aj$SexFemale <- NULL
+se_aj$Age <- NULL
+colnames(se_aj)
+
+
+colnames(se_aj) <- c("taxon","clu2_vs3_se", "clu2_vs1_se")
+
+
+
+
+sp_diff_cluster_2_res <- merge(p_value,p_value_aj, by = "taxon" )
+sp_diff_cluster_2_res <- merge(sp_diff_cluster_2_res,lfc_aj, by = "taxon" )
+sp_diff_cluster_2_res <- merge(sp_diff_cluster_2_res,se_aj, by = "taxon" )
+
+
+sp_diff_cluster_2_res <- sp_diff_cluster_2_res[order(sp_diff_cluster_2_res$clu2_vs3_qval ), ]
+sp_diff_cluster_2_res
+
+sp_diff_cluster_2_res[order(-abs(sp_diff_cluster_2_res$clu2_vs3_qval)), ]
+
+
+
+
+df_parsed$GO <-rownames(df_parsed)
+sp_diff_cluster_2_res <- merge(df_parsed, sp_diff_cluster_2_res, by.x = "GO", by.y = "taxon", all.y = T)
+
+
+sp_diff_cluster_2_res <- sp_diff_cluster_2_res %>%
+  mutate(across(c( clu2_vs3_pval, clu2_vs1_pval, clu2_vs3_qval, clu2_vs1_qval  ), ~ format(., scientific = TRUE)))
+
+
+sp_diff_cluster_2_res
+
+
+
+
+write.xlsx(sp_diff_cluster_2_res, "figures/GO_diff_ANCOM_cluster_2_res.xlsx")
+```
+
+
+```{r echo=FALSE}
+
+# sp_diff_cluster_3
+
+
+# pval_____________________________________________________
+p_value <- res3$res$p_val
+p_value <- p_value[p_value$taxon %in% c(sp_diff_cluster_3 ),]
+
+p_value$`(Intercept)` <- NULL
+p_value$SexFemale <- NULL
+p_value$Age <- NULL
+colnames(p_value)
+
+colnames(p_value) <- c("taxon", "clu3_vs1_pval", "clu3_vs2_pval")
+
+
+
+# q_val_____________________________________________________
+p_value_aj <- res3$res$q_val
+p_value_aj <- p_value_aj[p_value_aj$taxon %in% sp_diff_cluster_3,]
+colnames(p_value_aj)
+
+p_value_aj$`(Intercept)` <- NULL
+p_value_aj$SexFemale <- NULL
+p_value_aj$Age <- NULL
+
+colnames(p_value_aj) <- c("taxon", "clu3_vs1_qval", "clu3_vs2_qval")
+
+
+
+
+# lfc_____________________________________________________
+lfc_aj <- res3$res$lfc
+lfc_aj <- lfc_aj[lfc_aj$taxon %in% sp_diff_cluster_3 ,]
+
+
+lfc_aj$`(Intercept)` <- NULL
+lfc_aj$SexFemale <- NULL
+lfc_aj$Age <- NULL
+colnames(lfc_aj)
+colnames(lfc_aj) <- c("taxon", "clu3_vs1_lfc_aj", "clu3_vs2_lfc_aj")
+
+
+
+# se_____________________________________________________
+se_aj <- res3$res$se
+se_aj <- se_aj[lfc_aj$taxon %in% sp_diff_cluster_3,]
+
+se_aj$`(Intercept)` <- NULL
+se_aj$SexFemale <- NULL
+se_aj$Age <- NULL
+colnames(se_aj)
+
+
+colnames(se_aj) <- c("taxon","clu3_vs1_se", "clu3_vs2_se")
+
+
+
+
+sp_diff_cluster_3_res <- merge(p_value,p_value_aj, by = "taxon" )
+sp_diff_cluster_3_res <- merge(sp_diff_cluster_3_res,lfc_aj, by = "taxon" )
+sp_diff_cluster_3_res <- merge(sp_diff_cluster_3_res,se_aj, by = "taxon" )
+
+
+sp_diff_cluster_3_res <- sp_diff_cluster_3_res[order(sp_diff_cluster_3_res$clu3_vs1_qval ), ]
+sp_diff_cluster_3_res
+
+
+sp_diff_cluster_3_res[order(-abs(sp_diff_cluster_3_res$clu3_vs1_qval)), ]
+
+
+df_parsed$GO <-rownames(df_parsed)
+sp_diff_cluster_3_res <- merge(df_parsed, sp_diff_cluster_3_res, by.x = "GO", by.y = "taxon", all.y = T)
+
+
+
+sp_diff_cluster_3_res <- sp_diff_cluster_3_res %>%
+  mutate(across(c( clu3_vs1_pval, clu3_vs2_pval, clu3_vs1_qval, clu3_vs2_qval  ), ~ format(., scientific = TRUE)))
+
+
+sp_diff_cluster_3_res
+
+
+
+
+write.xlsx(sp_diff_cluster_3_res, "figures/GO_diff_ANCOM_cluster_3_res.xlsx")
+```
+
+
+
+
+
+## b enriched - deplated
+
+
+Reduir el llistat. 
+
+
+```{r}
+
+# CLUSTER 1
+## 1 crear variables enriched / deplated
+sp_diff_cluster_1_res
+
+
+sp_diff_cluster_1_res$group_vs2[sp_diff_cluster_1_res$clu1_vs2_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_1_res$group_vs2[sp_diff_cluster_1_res$clu1_vs2_lfc_aj < 0] <- "Depleted"
+
+sp_diff_cluster_1_res$group_vs3[sp_diff_cluster_1_res$clu1_vs3_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_1_res$group_vs3[sp_diff_cluster_1_res$clu1_vs3_lfc_aj < 0] <- "Depleted"
+
+table(sp_diff_cluster_1_res$group_vs2, sp_diff_cluster_1_res$group_vs3)
+  #           Depleted Enriched
+  # Depleted     1464      138
+  # Enriched     941      641
+
+
+sp_diff_cluster_1_res$group[sp_diff_cluster_1_res$clu1_vs2_lfc_aj > 0 & sp_diff_cluster_1_res$clu1_vs3_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_1_res$group[sp_diff_cluster_1_res$clu1_vs2_lfc_aj < 0 & sp_diff_cluster_1_res$clu1_vs3_lfc_aj < 0] <- "Depleted"
+table(sp_diff_cluster_1_res$group) # ok
+
+# Depleted Enriched 
+#     1398      658 
+
+
+
+
+```
+
+
+```{r}
+
+# CLUSTER 2
+## 1 crear variables enriched / deplated
+sp_diff_cluster_2_res
+
+
+sp_diff_cluster_2_res$group_vs3[sp_diff_cluster_2_res$clu2_vs3_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_2_res$group_vs3[sp_diff_cluster_2_res$clu2_vs3_lfc_aj < 0] <- "Depleted"
+
+sp_diff_cluster_2_res$group_vs1[sp_diff_cluster_2_res$clu2_vs1_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_2_res$group_vs1[sp_diff_cluster_2_res$clu2_vs1_lfc_aj < 0] <- "Depleted"
+
+table(sp_diff_cluster_2_res$group_vs3, sp_diff_cluster_2_res$group_vs1)
+  #           Depleted Enriched
+  # Depleted      1219      183
+  # Enriched      871      687
+
+
+sp_diff_cluster_2_res$group[sp_diff_cluster_2_res$clu2_vs3_lfc_aj > 0 & sp_diff_cluster_2_res$clu2_vs1_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_2_res$group[sp_diff_cluster_2_res$clu2_vs3_lfc_aj < 0 & sp_diff_cluster_2_res$clu2_vs1_lfc_aj < 0] <- "Depleted"
+table(sp_diff_cluster_2_res$group) # ok
+
+
+# 
+# Depleted Enriched 
+#     1219      687
+
+
+```
+
+
+
+
+```{r}
+
+# CLUSTER 3
+## 1 crear variables enriched / deplated
+sp_diff_cluster_3_res
+
+
+sp_diff_cluster_3_res$group_vs1[sp_diff_cluster_3_res$clu3_vs1_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_3_res$group_vs1[sp_diff_cluster_3_res$clu3_vs1_lfc_aj < 0] <- "Depleted"
+
+sp_diff_cluster_3_res$group_vs2[sp_diff_cluster_3_res$clu3_vs2_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_3_res$group_vs2[sp_diff_cluster_3_res$clu3_vs2_lfc_aj < 0] <- "Depleted"
+
+table(sp_diff_cluster_3_res$group_vs1, sp_diff_cluster_3_res$group_vs2)
+  #            Depleted Enriched
+  # Depleted     576      154
+  # Enriched      448     1938
+
+sp_diff_cluster_3_res$group[sp_diff_cluster_3_res$clu3_vs1_lfc_aj > 0 & sp_diff_cluster_3_res$clu3_vs2_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_3_res$group[sp_diff_cluster_3_res$clu3_vs1_lfc_aj < 0 & sp_diff_cluster_3_res$clu3_vs2_lfc_aj < 0] <- "Depleted"
+table(sp_diff_cluster_3_res$group) # ok
+
+
+# Depleted Enriched 
+#      576     1938
+
+
+
+```
+
+
+
+
+```{r}
+
+write.xlsx(sp_diff_cluster_1_res, "figures/GO_diff_ANCOM_cluster_1_res.xlsx")
+write.xlsx(sp_diff_cluster_2_res, "figures/GO_diff_ANCOM_cluster_2_res.xlsx")
+write.xlsx(sp_diff_cluster_3_res, "figures/GO_diff_ANCOM_cluster_3_res.xlsx")
+```
+
+
+```{r}
+library(openxlsx)
+sp_diff_cluster_1_res <- read.xlsx("figures/GO_diff_ANCOM_cluster_1_res.xlsx")
+sp_diff_cluster_2_res <- read.xlsx("figures/GO_diff_ANCOM_cluster_2_res.xlsx")
+sp_diff_cluster_3_res <- read.xlsx("figures/GO_diff_ANCOM_cluster_3_res.xlsx")
+
+```
+
+## c HEATMAP
+
+
+```{r}
+########## seleccio GO TOP
+
+# 1 Unio resultats
+
+# sig_fun <- unique(c(
+#   rownames(res12[res12$q_val < 0.05, ]),
+#   rownames(res13[res13$q_val < 0.05, ]),
+#   rownames(res23[res23$q_val < 0.05, ])
+# ))
+
+
+sp_diff_cluster_1_res$clu1_vs2_qval <- as.numeric(sp_diff_cluster_1_res$clu1_vs2_qval)
+
+sp_diff_cluster_1_res$clu1_vs3_qval <- as.numeric(sp_diff_cluster_1_res$clu1_vs3_qval)
+
+sp_diff_cluster_2_res$clu2_vs3_qval <- as.numeric(sp_diff_cluster_2_res$clu2_vs3_qval)
+
+res_sig_1_2 <- sp_diff_cluster_1_res[sp_diff_cluster_1_res$clu1_vs2_qval < 0.05,]
+res_sig_1_3 <- sp_diff_cluster_1_res[sp_diff_cluster_1_res$clu1_vs3_qval < 0.05,]
+res_sig_2_3 <- sp_diff_cluster_2_res[sp_diff_cluster_2_res$clu2_vs3_qval < 0.05,]
+
+
+
+# 2 ordenar per lfc
+res_sig_1_2 <- res_sig_1_2[order(-res_sig_1_2$clu1_vs2_lfc_aj),]
+res_sig_1_3 <- res_sig_1_3[order(-res_sig_1_3$clu1_vs3_lfc_aj),]
+res_sig_2_3 <- res_sig_2_3[order(-res_sig_2_3$clu2_vs3_lfc_aj),]
+
+
+
+# 3 selecció top 10
+res_sig_1_2_top25 <- res_sig_1_2[1:10,]
+res_sig_1_3_top25 <- res_sig_1_3[1:10,]
+res_sig_2_3_top25 <- res_sig_2_3[1:10,]
+
+table(res_sig_1_2_top25$GO %in% res_sig_1_3_top25$GO )
+table(res_sig_1_2_top25$GO %in% res_sig_2_3_top25$GO )
+table(res_sig_1_3_top25$GO %in% res_sig_2_3_top25$GO )
+
+
+res_sig_top_all <- c(res_sig_1_2_top25$GO, res_sig_1_3_top25$GO, res_sig_2_3_top25$GO )
+saveRDS(res_sig_top_all,"res_sig_top_all.rds" )
+
+
+
+res_sig_all <- c(res_sig_1_2$GO, res_sig_1_3$GO, res_sig_2_3$GO )
+
+res_sig_all <-unique(res_sig_all)
+length(res_sig_all) #3117
+saveRDS(res_sig_all,"res_sig_all.rds" )
+
+```
+
+
+```{r}
+# load data
+# resultat top10 de cadascuna de les comparacions
+res_sig_top_all <- readRDS("res_sig_top_all.rds") 
+
+
+# resultat tots els sig. de totes les comperacions
+res_sig_all <- readRDS("res_sig_all.rds") 
+
+
+otu_table <- readRDS("otu_table.rds")
+
+
+ps_go <- readRDS("ps_go.rds")
+
+
+sample_data <- sample_data(ps_go)
+
+```
+
+
+
+```{r}
+####### Preparació taula abundancia ALL
+
+# 4 selecció abundancia
+table(colnames(otu_table) %in% res_sig_all)
+# FALSE  TRUE 
+# 1890  3053 
+ 
+otu_table_sel <- otu_table[colnames(otu_table) %in% res_sig_all]
+
+
+
+# sample:
+sample_data <- sample_data(ps_go)
+# dades cluster
+data_sample <- data.frame(sample_data)
+data_sample$ID <- rownames(data_sample)
+data_sample_cluster <- data_sample[,c("ID"   ,"Cluster_aju")]
+
+
+
+otu_table_sel <- otu_table_sel[rownames(otu_table_sel) %in% rownames(data_sample_cluster),]
+```
+
+
+
+```{r}
+# calcular la mitjana de cadascun dels GO per cluster
+
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+# Suposem que:
+# - 'otu_table_sel' taula d'abundància (files = gèneres, columnes = mostres)
+# - 'data_sample_cluster' és una taula amb les mostres i el seu clúster
+
+
+
+
+# 1. Primer, passem de wide a long. taula cada genere, amb la seva abundancia per pacient i cluster
+abund_long <- otu_table_sel %>%
+  rownames_to_column(var = "ID") %>%
+  pivot_longer(-ID, names_to = "GO", values_to = "Abundance")
+
+# 2. Afegim la informació del clúster
+abund_long <- abund_long %>%
+  left_join(data_sample_cluster, by = "ID")  # sample_info ha de tenir columnes ID i Cluster
+
+
+
+table(abund_long$ID %in% data_sample_cluster$ID)
+# TRUE 
+# 3944476  
+
+# 3. Calculem l'abundància mitjana per GO i clúster
+abund_cluster_mean <- abund_long %>%
+  dplyr::group_by(GO, Cluster_aju) %>%
+  summarise(MeanAbundance = mean(Abundance, na.rm = TRUE))
+
+
+
+
+# Ara escalar per cada GO
+abund_cluster_scaled <- abund_cluster_mean %>%
+  group_by(GO) %>%
+  mutate(ScaledAbundance = scale(MeanAbundance)) %>%
+  ungroup()
+
+
+n_distinct(abund_long$GO) # 3053
+
+
+saveRDS(abund_long, "all_data_heatmap_GO.rds")
+saveRDS(abund_cluster_scaled, "all_data_heatmap_GO_sample.rds")
+abund_cluster_scaled
+```
+
+```{r}
+abund_cluster_scaled <- readRDS("all_data_heatmap_GO_sample.rds")
+# res_sig_top_all
+# dos maneres de plotejar:
+table(res_sig_top_all %in% abund_cluster_scaled$GO)
+
+# selecionar top per cluster
+abund_cluster_scaled_top30 <- abund_cluster_scaled[abund_cluster_scaled$GO %in% res_sig_top_all,]
+
+```
+
+
+
+```{r fig.height= 40, fig.width= 10 }
+# HEATMAP OPCIO 2 - TOTS ELS GENERES
+
+
+library(
+RColorBrewer)
+
+my_colors <-  brewer.pal(10, 'RdBu')
+my_colors <- c("#a39dbf", "#FFFFFF", "salmon3") # Vermell, blanc, blau
+custom_palette <- colorRampPalette(my_colors)
+generated_colors <- custom_palette(10) # Generar 10 colors
+ border_color = 'grey93'
+
+# Transformar les dades en una matriu de genèrics per clusters
+# Reformar les dades en un format adequat
+heatmap_data <- abund_cluster_scaled_top30 %>%
+  dplyr::select(GO, Cluster_aju, ScaledAbundance) %>%  # Selecciona les columnes adequades
+  tidyr::spread(key = Cluster_aju, value = ScaledAbundance) %>%  # Transforma les dades a format matriu
+  column_to_rownames(var = "GO")  # Converteix "GO" en noms de files
+
+# Visualitza les dades reformades
+head(heatmap_data)
+ 
+ title<- "Heatmap"
+
+ heatmap_data_t <- t(heatmap_data)
+```
+
+
+```{r}
+library(pheatmap)
+
+
+jpeg(paste0("figures/1_Heatmap_top30_GO_cluster.jpeg"),width=9,height=5,units="in",res=400)
+pheatmap(heatmap_data, 
+         cellwidth = 10,
+         cellheight = 10,
+         fontsize = 7,
+         cluster_rows = T,
+         cluster_cols = F,  # No reordenis després de la nostra ordenació manual
+         #main = "Top 25 Gèneres per Abundància",
+         clustering_distance_cols = 'euclidean',
+         clustering_distance_rows = 'euclidean',
+         cutree_rows = 1,
+         fontsize_number = 7,
+         number_color = "black",
+         border_color = border_color,
+         treeheight_row = 0,
+         treeheight_col = 0,
+         col = generated_colors,
+         scale = "column",
+         angle_col = 45
+)
+
+dev.off()
+```
+
+
+
+
+
+
+## d estudi generes
+
+```{r}
+# load
+df_parsed_sel <- readRDS("df_parsed_sel.rds")
+
+# resultat top10 de cadascuna de les comparacions
+res_sig_top_all <- readRDS("res_sig_top_all.rds") 
+
+```
+
+
+
+```{r}
+# quins generes sobre el top30
+# res_sig_top_all
+# df_parsed
+
+
+
+df_parsed_top30 <- df_parsed_sel[rownames(df_parsed_sel) %in% res_sig_top_all,]
+
+df_parsed_top30
+
+
+# Numero segons grup GO
+table(df_parsed_top30$GO_group)
+# BP CC MF 
+# 8  5 17 
+
+
+
+
+# estudi generes
+df_parsed_top30
+
+
+
+df_split_top30 <- df_split_sel[df_split_sel$GO_ID %in% df_parsed_top30$GO_ID,]
+df_split_top30
+
+df_split_top30_fre <- as.data.frame(table(df_split_top30$GO_description, df_split_top30$Genus)) 
+
+df_split_top30_fre <- df_split_top30_fre[df_split_top30_fre$Freq >0,]
+
+
+
+df_split_top30_fre <- df_split_top30_fre[df_split_top30_fre$Var2 %in% genus_names,]
+df_split_top30_fre <- df_split_top30_fre[order(-df_split_top30_fre$Freq),]
+
+genus_names
+
+
+write.xlsx(df_split_top30_fre, "figures/table_go_freq_generea.xlsx")
+df_split_top30_fre <- read.xlsx("figures/table_go_freq_generea.xlsx")
+
+
+
+taula_frq_genere <- as.data.frame(table(df_split_top30_fre$Var2))
+taula_frq_genere <- taula_frq_genere[order(-taula_frq_genere$Freq),]
+taula_frq_genere
+```
+
+
+
+
+*################################*
+# B) Forest-plot GO-genere
+*################################*
+
+
+```{r}
+# resultat tots els sig. de totes les comperacions
+res_sig_all <- readRDS("res_sig_all.rds") 
+#res_sig_all <- c(res_sig_1_2$GO, res_sig_1_3$GO, res_sig_2_3$GO ) # 6991
+res_sig_top_all <- readRDS("res_sig_top_all.rds") 
+
+
+df_parsed_sel <- readRDS("df_parsed_sel.rds")
+
+
+# caregar llistat funcio, segons especie. Filtrat
+df_split_sel <- readRDS("df_split_sel.rds")
+
+
+ps_go <- readRDS("ps_go.rds")
+sample_data <- sample_data(ps_go)
+
+```
+
+
+```{r}
+# del llistat de funcions, ectreure les diferencials:
+df_parsed_all <- df_parsed_sel[rownames(df_parsed_sel) %in% res_sig_top_all,] #3,053
+
+
+# del llistat de funcions, ectreure les diferencials:
+df_split_all <- df_split_sel[df_split_sel$GO_ID %in% df_parsed_all$GO_ID,] # [383,989
+
+df_split_all
+```
+
+
+
+## 1 Preparació dades:
+
+```{r}
+# carregar les dades no unides per GO, separades per especie genere:
+
+go_named_sel <- readRDS("go_named_sel.rds") # taula 
+df_split #<- readRDS("GO_names_split.rds")
+
+table(rownames(go_named_sel) %in% rownames(df_split_all))
+
+
+# extreure info pacients segons go- sp selecionats ANCOM
+go_named_sel_all <- go_named_sel[rownames(go_named_sel) %in% rownames(df_split_all) ,]
+
+
+# 750
+
+
+```
+
+
+```{r}
+
+# 1. Separar GO i gènere de la taula HUMAnN (UNio taules)
+# 
+df_split_all$ID <- rownames(df_split_all)
+go_named_sel_all$ID <- rownames(go_named_sel_all)                              
+humann_long <- merge(df_split_all,go_named_sel_all, by = "ID"  )
+
+
+
+```
+
+
+
+
+
+```{r}
+# 2. Unio generes en other
+# 
+
+# agrupar generes no importants com other
+# modificar generes. em quedo amb el top de ANCOMBC d'abundancia
+top_genere <- readRDS("../6_clusters/top_genere_ANCOMBC.rds")
+
+
+
+table(top_genere %in% humann_long$Genus )
+# FALSE  TRUE 
+#   16    11 
+
+
+# Faltants:
+top_genere[!top_genere %in% humann_long$Genus]
+# [1] Other                 CAG-83                CAG-170              
+#  [4] Phocaeicola           CAG-245               CAG-269              
+#  [7] CAG-273               ER4                   Agathobacter         
+# [10] Lachnospira           CAG-110               CAG-302              
+# [13] Enterocloster         UBA7182               UBA9502              
+# [16] Phascolarctobacterium  
+
+
+
+
+
+# modificacio genere:
+humann_long$Genus_agrup <- humann_long$Genus
+humann_long$Genus_agrup[!humann_long$Genus_agrup %in% top_genere] <- "Other"
+
+table(humann_long$Genus_agrup)
+
+# Alistipes      Bacteroides  Bifidobacterium          Blautia 
+#               32               81               44               20 
+#      Collinsella Faecalibacterium         Gemmiger            Other 
+#                1                3                4              371 
+#       Prevotella        Roseburia     Ruminococcus    Streptococcus 
+#               71               11                8              104 
+
+which(colnames(humann_long) == "Genus_agrup")
+humann_long <- humann_long[,c(1:7, 1300, 8:1299)]
+```
+
+
+
+
+
+
+
+```{r}
+# EXTRA: Calcular abundàncies per cluster
+# 
+# Suposem que tens un vector amb les mostres → clusters:
+
+meta <- data.frame(sample_data) 
+meta$Sample <- rownames(meta)
+
+#Passem-ho a format long i fem mitjanes per cluster:
+humann_long$GO_unstrat <- NULL
+
+
+saveRDS(humann_long, "humann_long.rds")
+```
+
+
+```{r}
+
+
+humann_long <- readRDS("humann_long.rds")
+meta
+```
+
+
+```{r}
+humann_cluster <- humann_long %>%
+  pivot_longer(cols = -c(ID, GO_ID, GO_group, GO_description, Genus, Species, Genus_agrup ), names_to="Sample", values_to="Abundance") %>%
+  left_join(meta, by=c("Sample"="Sample")) %>%
+  dplyr::group_by(GO_ID, GO_group, GO_description, Genus, Cluster_aju, Genus_agrup) %>%
+  dplyr::summarise(mean_abund = mean(Abundance), .groups="drop")
+
+
+
+saveRDS(humann_cluster, "humann_cluster.rds")
+
+# EXTRA: calcul percentatge de genere segons funcio
+
+
+contrib_data <- humann_cluster %>%
+  group_by(GO_ID, Cluster_aju) %>%
+  mutate(prop_genus = mean_abund / sum(mean_abund))
+
+
+```
+
+
+
+```{r}
+# 3 - Psar Samples de columnes a files
+
+library(dplyr)
+library(tidyr)
+library(broom)
+library(ggplot2)
+library(purrr)
+
+meta$SampleID <- rownames(meta)
+meta_sel <- meta[,c("SampleID", "Cluster_aju")]
+
+
+humann_long2 <- humann_long %>%
+  pivot_longer(
+    cols = -c(ID, GO_ID,GO_group, GO_description, Genus, Species, Genus_agrup),  # tot el que no és mostra
+    names_to = "Sample", 
+    values_to = "Abundance"
+  ) %>%
+  left_join(meta_sel, by = c("Sample" = "SampleID"))   
+
+
+
+
+# Filtrar abundancies almenys 3 mostres amb Abundance positiva
+
+#humann_long2 <- humann_long2[humann_long2$Abundance >0,]
+
+
+# humann_long2 - 264,860 
+# almenys el 5% de les mostres amb abundància relativa >0.1%
+
+humann_long2_filtered <- humann_long2 %>%
+  group_by(GO_ID, Genus, Cluster_aju) %>%
+  filter(mean(Abundance > 0.001) >= 0.05) %>%
+  ungroup()
+
+
+humann_long2_filtered # 610,785 
+
+
+
+```
+
+
+## 2 Calcular OR
+
+### Formula
+
+```{r}
+# Filtrar només dos clusters per exemple
+# df <- humann_long2 %>%
+#   filter(Cluster_aju %in% c("1", "2")) %>%
+#   mutate(Cluster_bin = ifelse(Cluster_aju == "1", 0, 1))
+
+
+library(broom)
+library(logistf)
+
+analyze_GO <- function(go_id, genus, df) {
+  # df ja està filtrat pel group_map
+  if (n_distinct(df$Cluster_bin) < 2) return(NULL) # saltem si no hi ha dades
+  
+  #model <- glm(Cluster_bin ~ Abundance, data = df, family = binomial)
+  model <- logistf(Cluster_bin ~ Abundance, data = df)
+  
+  
+  tidy_model <- broom::tidy(model, conf.int = TRUE, exponentiate = TRUE) %>%
+    filter(term == "Abundance") %>%
+    mutate(GO_ID = go_id,
+           Genus = genus)
+  
+  return(tidy_model)
+}
+
+df= humann_long2_filtered[!humann_long2_filtered$Cluster_aju == "2",]
+humann_long2_filtered[humann_long2_filtered$Genus == "Prevotella" & humann_long2_filtered$GO_ID == "GO:0008106",]
+
+
+
+analyze_GO <- function(go_id, genus, df) {
+  # df ja està filtrat pel group_map
+  if (dplyr::n_distinct(df$Cluster_bin) < 2) return(NULL) # saltem si no hi ha dades
+  
+  # Ajustar model Firth logistic
+  model <- logistf::logistf(Cluster_bin ~ Abundance, data = df)
+  
+  # Construir data.frame manual (equivalent a tidy)
+  tidy_model <- data.frame(
+    term     = names(model$coefficients),
+    estimate = model$coefficients,
+    conf.low = model$ci.lower,
+    conf.high= model$ci.upper,
+    p.value  = pmax(model$prob, .Machine$double.xmin)  # evita 0
+) %>%
+  dplyr::filter(term == "Abundance") %>%
+  dplyr::mutate(
+    estimate = exp(estimate),
+    conf.low = exp(conf.low),
+    conf.high = exp(conf.high),
+    GO_ID = go_id,
+    Genus = genus
+  )
+  
+  return(tidy_model)
+}
+
+# broom::tidy(): agafa un model (aquí un glm logístic) i el transforma en un tibble ordenat.
+# conf.int = TRUE: afegeix els intervals de confiança (conf.low, conf.high).
+# 
+# exponentiate = TRUE: aplica exp() a l’estimació i als intervals.
+# Com que és un model logístic (glm(..., family=binomial)), això converteix els coeficients (que estan en escala log-odds) en odds ratios (OR).
+```
+
+
+
+```{r}
+######################## ALTERNATIVA BORRAR?
+# Carregar paquets
+library(dplyr)
+library(broom)
+library(brglm2)
+
+# Funció segura amb brglm2
+analyze_GO <- function(go_id, genus, df) {
+  # Saltar si no hi ha almenys dos clusters
+  if (n_distinct(df$Cluster_bin) < 2) {
+    return(data.frame(
+      term = "Abundance",
+      estimate = NA,
+      conf.low = NA,
+      conf.high = NA,
+      p.value = NA,
+      GO_ID = go_id,
+      Genus = genus
+    ))
+  }
+  
+  # Intentar ajustar el model amb més iteracions
+  tryCatch({
+    model <- logistf(
+      Cluster_bin ~ Abundance,
+      data = df,
+      plcontrol = logistpl.control(maxit = 1000)
+    )
+    
+    # Crear taula amb coeficients, OR i intervals
+    coef_table <- data.frame(
+      term = names(model$coefficients),
+      estimate = model$coefficients,
+      conf.low = model$ci.lower,
+      conf.high = model$ci.upper,
+      p.value = model$prob,
+      stringsAsFactors = FALSE
+    )
+    
+    tidy_model <- coef_table %>%
+      filter(term == "Abundance") %>%
+      mutate(
+        GO_ID = go_id,
+        Genus = genus,
+        estimate = exp(estimate),
+        conf.low = exp(conf.low),
+        conf.high = exp(conf.high)
+      )
+    
+    return(tidy_model)
+    
+  }, error = function(e) {
+    # Si falla el model, retornar NA
+    return(data.frame(
+      term = "Abundance",
+      estimate = NA,
+      conf.low = NA,
+      conf.high = NA,
+      p.value = NA,
+      GO_ID = go_id,
+      Genus = genus
+    ))
+  })
+}
+```
+
+
+
+```{r}
+
+############################### A BORRAR  ###############################################################
+
+analyze_GO_2 <- function(data, go_id, genus,cluster1, cluster2) {
+  # Filtrar només els dos clústers a comparar
+  df <- data %>% 
+    filter(Cluster_aju %in% c(cluster1, cluster2)) %>%
+    mutate(Cluster_bin = ifelse(Cluster_aju == cluster2, 1, 0))  # referència és cluster1
+
+  # Crear fórmula dinàmica
+  formula <- as.formula(paste("Cluster_bin ~", paste(vars, collapse = " + ")))
+  model <- glm(Cluster_bin ~ Abundance, data = df, family = binomial)
+  
+  # Calcular OR i CI
+  OR <- exp(coef(model))
+  CI <- exp(confint(model))
+
+  # Taula
+  out <- data.frame(
+    Variable = names(OR),
+    OR = round(OR, 2),
+    CI_lower = round(CI[, 1], 2),
+    CI_upper = round(CI[, 2], 2),
+    #Comparison = paste0("Cluster ", cluster1, " vs ", cluster2)
+  )  %>%
+    mutate(GO_ID = go_id,
+           Genus = genus)
+  
+  return(out[-1, ])  # Treu intercept
+  
+}
+
+
+results_p <- humann_long2_filtered %>%
+  group_by(GO_ID, Genus_agrup) %>%
+  group_map(~ analyze_GO_2(.x, .y$GO_ID, .y$Genus_agrup, "1", "2")) %>%
+  bind_rows()
+
+
+results_p
+
+results_p[results_p$OR <= 0,]
+
+results_p$OR <- format(results_p$OR, scientific = FALSE)
+results$OR <- format(results$OR, scientific = FALSE)
+
+
+results[results$p.value <= 0.05,]
+
+
+```
+
+
+### 1 vs 2 
+
+```{r}
+
+my_colors <- c(
+  "Alistipes"       = "#a39dbf",      # lila suau
+  "Bacteroides"     = "#d9ad29",      # groc mostassa apagat
+  "Bifidobacterium" = "salmon4",      # rosa apagat (substitueix salmon3)
+  "Blautia"         = "darkseagreen4",
+  "Clostridium"     = "#c9743a",      # taronja terrós més suau
+  "Collinsella"     = "#6658a3",      # violeta fosc
+  "Eisenbergiella"  = "#d99882",      # préssec apagat
+  "Eubacterium"     = "#1b9e77",      # verd fosc
+  "Fusobacterium"   = "#8f9e75",      # verd oliva suau
+  "Haemophilus"     = "#6495ED",      # blau cadet
+  "Faecalibacterium" = "#51151f",    # vi fosc
+  "Lactobacillus"   = "#9dbf9e",      # verd suau grisós
+  "Parabacteroides" = "#39692f",      # verd fosc terrós
+  "Prevotella"      = "#241c47",      # blau marí fosc
+  "Ruminococcus"    = "#b86b77",      # vi rosat apagat (substitueix salmon)
+  "Streptococcus"   = "#5a7d63",      # verd grisós
+  "Roseburia"     = "#8aa6c1",      # blau grisós suau
+  "Other"           = "lightgrey"
+)
+
+
+
+```
+
+
+
+```{r}
+library(broom)
+
+# Iterar per tots els GO i gèneres:
+results <- humann_long2_filtered %>%
+  filter(Cluster_aju %in% c("1", "2")) %>%
+  mutate(Cluster_bin = ifelse(Cluster_aju == "1", 0, 1)) %>%
+  dplyr::group_by(GO_ID, Genus_agrup) %>%
+  group_map(~ analyze_GO(.y$GO_ID, .y$Genus_agrup, .x)) %>%
+  bind_rows()
+
+
+
+results$Comparison <- "Cluster_1_vs_2"
+
+#exponentiate = TRUE: aplica exp() a l’estimació i als intervals.
+# Com que és un model logístic (glm(..., family=binomial)), això converteix els coeficients (que estan en escala log-odds) en odds ratios (OR).
+
+colnames(results)[colnames(results) == "estimate"] <- "OR"
+colnames(results)[colnames(results) == "conf.low"] <- "CI_lower"
+colnames(results)[colnames(results) == "conf.high"] <- "CI_upper"
+
+# Obtenció estimate
+results <- results %>%
+  mutate(estimate = log(OR))
+
+summary(results)
+
+# q_value especie
+# ajust de múltiples tests per terme GO (perquè fas molts tests GO×genus).
+#  FDR de Benjamini-Hochberg:
+
+results <- results %>%
+  group_by(GO_ID) %>%   # o globalment sense agrupar
+  mutate(q_value = p.adjust(p.value, method = "fdr")) %>%
+  ungroup() %>%
+  mutate(neglogq = -log10(q_value))
+
+
+# Afegir GO grup
+go_mapping <- humann_long[,c("GO_ID","GO_group","GO_description")]
+
+go_mapping_unique <- go_mapping[!duplicated(go_mapping$GO_ID), ]
+results2 <- merge(results, go_mapping_unique, by = "GO_ID", all.x = TRUE)
+
+
+results2$OR <- format(results2$OR, digits = 4, scientific = FALSE)
+results2$OR <- as.numeric(results2$OR)
+saveRDS(results2, "taula_forest_plot_top30_GO_perGenere_1vs2.rds")
+
+
+
+results_fit <- results2[results2$p.value <= 0.05,]
+summary(results_fit)
+
+results_fit <- results_fit[rowSums(is.na(results_fit)) != ncol(results_fit), ]
+
+# OR = round(OR, 2),
+#     CI_lower = round(CI[, 1], 2),
+#     CI_upper = round(CI[, 2], 2),
+
+```
+
+
+
+
+```{r}
+
+# PROBLEMES AMB VALORS: - A BORRAR
+
+# efectivament hi ha estimets descomunals pels mateixos generes
+results_fit %>%
+  arrange(desc(abs(estimate))) %>%
+  select(GO_ID, Genus, estimate, OR, p.value)
+
+
+# revisar abundancia inicial per GO i genrere: - hi ha bons numeros
+humann_long2_filtered %>%
+  filter(GO_ID == "GO:0018548", Genus_agrup == "Lachnoclostridium") %>%
+  count(Cluster_aju)
+
+
+
+# podria ser que estigues posat l'abundnacia no normalitzada
+humann_long2_filtered_12 <- humann_long2_filtered[! humann_long2_filtered$Cluster_aju == "3",]
+humann_long2_filtered_12$Cluster_bin <- as.numeric(as.character(humann_long2_filtered_12$Cluster_aju))
+
+
+humann_long2_filtered_12 %>%
+  group_by(GO_ID, Genus_agrup) %>%
+  summarise(n = n(), n_pos = sum(Cluster_bin), .groups = "drop") %>%
+  arrange(n)
+
+# casos problematics
+check_sep <- humann_long2_filtered_12 %>%
+  group_by(GO_ID, Genus_agrup) %>%
+  summarise(
+    n = n(),
+    n_pos = sum(Cluster_bin, na.rm = TRUE),
+    n_neg = sum(Cluster_bin == 0, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  filter(n_pos == 0 | n_neg == 0)
+
+check_sep
+```
+
+```{r}
+# Guardar llegenda plot per separat:
+
+
+
+results_fit_plot <- ggplot(results_fit, aes(x = OR, y = GO_description)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  geom_point(aes(size = neglogq, color = Genus), alpha = 0.85) +
+  
+  facet_grid(GO_group ~ ., scales = "free_y", space = "free_y", switch = "y") +
+  theme(strip.placement = "outside") +
+  scale_size_continuous(name = expression(-log[10](q)),
+                        breaks = c(2,4,6,8), range = c(2,8)) +
+  scale_color_manual(values = my_colors) +   # o scale_color_brewer(palette = "Set1")
+  
+  scale_x_log10(
+  name = "Odds Ratio (OR, log scale)",
+  limits = c(0.5, 2),        # límits visibles a l’eix
+  breaks = c(0.5, 0.25, 1, 2 ),
+  labels = c("0.5","0.25","1","2")
+)+
+  
+  
+  labs(
+    title = "Cluster 1 vs Cluster 2",
+    x = "Estimate (log Odds Ratio)",
+    y = NULL,
+    color = "Genus"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.minor = element_blank(),
+    strip.text = element_text(face = "bold"),
+    legend.position = "bottom"    
+  )+ guides(
+    color = guide_legend(override.aes = list(size = 5)),  # mida de les boletes de color
+    size = guide_legend(
+    override.aes = list(size = c(2, 4, 6, 8))  # un valor per a cada break (2,4,6,8)
+  )
+  )
+  
+  
+  
+ 
+
+
+
+library(cowplot)
+
+# Treus la llegenda del gràfic
+legend <- get_legend(
+  results_fit_plot +        # el teu ggplot
+    theme(legend.position = "bottom")  # assegura que hi sigui
+)
+
+# Converteixes la llegenda en un objecte gràfic
+
+
+jpeg(paste0("figures/2_forest_plot_llegenda.jpeg"),width=13,height=2,units="in",res=400)
+plot_grid(legend, ncol = 1)
+dev.off()
+```
+
+
+
+```{r}
+
+jpeg(paste0("figures/2_forest_plot_importancia_GO_genere_1_2.jpeg"),width=8,height=6,units="in",res=400)
+ggplot(results_fit, aes(x = OR, y = GO_description)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  geom_point(aes(size = neglogq, color = Genus), alpha = 0.85) +
+  
+  facet_grid(GO_group ~ ., scales = "free_y", space = "free_y", switch = "y") +
+  theme(strip.placement = "outside") +
+  scale_size_continuous(name = expression(-log[10](q)),
+                        breaks = c(2,4,6,8), range = c(2,8)) +
+  scale_color_manual(values = my_colors) +   # o scale_color_brewer(palette = "Set1")
+  
+  scale_x_log10(
+  name = "Odds Ratio (OR, log scale)",
+  limits = c(0.5, 3),        # límits visibles a l’eix
+  breaks = c(0.5, 0.25, 1, 2,3 ),
+  labels = c("0.5","0.25","1","2","3")
+)+
+  
+  
+  labs(
+    title = "Cluster 1 vs Cluster 2",
+    x = "Estimate (log Odds Ratio)",
+    y = NULL,
+    color = "Genus"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.minor = element_blank(),
+    strip.text = element_text(face = "bold"),
+    legend.position = "none"    
+  )
+dev.off()
+```
+
+
+
+
+```{r}
+### PROVA ABUNDNACIA - PENDENT
+ggplot(results, aes(x = GO_ID, y = OR, color = Genus, size = Abundance)) +
+  geom_point(position = position_dodge(width = 0.7)) +
+  geom_errorbar(aes(ymin = CI_lower, ymax = CI_upper),
+                width = 0.2,
+                position = position_dodge(width = 0.7)) +
+  coord_flip() + 
+  #scale_y_continuous(trans = 'log10') +  # OR millor en log scale
+  theme_minimal() +
+  labs(
+    y = "Odds Ratio (OR)",
+    x = "GO term",
+    color = "Genus",
+    size = "Abundance",
+    title = "Forest plot d'OR per GO i Gènere"
+  ) +
+  theme(
+    axis.text.y = element_text(size = 10),
+    legend.position = "bottom"
+  )
+
+```
+
+
+
+
+### 1 vs 3 
+
+
+
+
+```{r}
+# Iterar per tots els GO i gèneres:
+results_1_3 <- humann_long2_filtered %>%
+  filter(Cluster_aju %in% c("1", "3")) %>%
+  mutate(Cluster_bin = ifelse(Cluster_aju == "1", 0, 1)) %>%
+  dplyr::group_by(GO_ID, Genus_agrup) %>%
+  group_map(~ analyze_GO(.y$GO_ID, .y$Genus_agrup, .x)) %>%
+  bind_rows()
+
+
+
+
+
+results_1_3$Comparison <- "Cluster_1_vs_3"
+
+#exponentiate = TRUE: aplica exp() a l’estimació i als intervals.
+# Com que és un model logístic (glm(..., family=binomial)), això converteix els coeficients (que estan en escala log-odds) en odds ratios (OR).
+
+colnames(results_1_3)[colnames(results_1_3) == "estimate"] <- "OR"
+colnames(results_1_3)[colnames(results_1_3) == "conf.low"] <- "CI_lower"
+colnames(results_1_3)[colnames(results_1_3) == "conf.high"] <- "CI_upper"
+
+# Obtenció estimate
+results_1_3 <- results_1_3 %>%
+  mutate(estimate = log(OR))
+
+summary(results_1_3)
+
+# q_value especie
+# ajust de múltiples tests per terme GO (perquè fas molts tests GO×genus).
+#  FDR de Benjamini-Hochberg:
+
+results_1_3 <- results_1_3 %>%
+  group_by(GO_ID) %>%   # o globalment sense agrupar
+  mutate(q_value = p.adjust(p.value, method = "fdr")) %>%
+  ungroup() %>%
+  mutate(neglogq = -log10(q_value))
+
+
+# Afegir GO grup
+go_mapping <- humann_long[,c("GO_ID","GO_group","GO_description")]
+
+go_mapping_unique <- go_mapping[!duplicated(go_mapping$GO_ID), ]
+results_1_3 <- merge(results_1_3, go_mapping_unique, by = "GO_ID", all.x = TRUE)
+
+
+
+saveRDS(results_1_3, "taula_forest_plot_top30_GO_perGenere_1vs3.rds")
+
+table(results_1_3$Genus)
+
+results_fit_1_3 <- results_1_3[results_1_3$p.value <= 0.05,]
+summary(results_fit_1_3)
+
+
+results_fit_1_3
+complete(results_fit_1_3)
+
+results_fit_1_3 <- results_fit_1_3[rowSums(is.na(results_fit_1_3)) != ncol(results_fit_1_3), ]
+# OR = round(OR, 2),
+#     CI_lower = round(CI[, 1], 2),
+#     CI_upper = round(CI[, 2], 2),
+
+```
+
+
+
+
+```{r}
+# Plot 1 vs 3
+
+jpeg(paste0("figures/2_forest_plot_importancia_GO_genere_1_3.jpeg"),width=8,height=6,units="in",res=400)
+ggplot(results_fit_1_3, aes(x = OR, y = GO_description)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  geom_point(aes(size = neglogq, color = Genus), alpha = 0.85) +
+  
+  facet_grid(GO_group ~ ., scales = "free_y", space = "free_y", switch = "y") +
+  theme(strip.placement = "outside") +
+  scale_size_continuous(name = expression(-log[10](q)),
+                        breaks = c(2,4,6,8), range = c(2,8)) +
+  scale_color_manual(values = my_colors) +   # o scale_color_brewer(palette = "Set1")
+  
+  scale_x_log10(
+  name = "Odds Ratio (OR, log scale)",
+  limits = c(0.5, 2),        # límits visibles a l’eix
+  breaks = c(0.5, 0.25, 1, 2 ),
+  labels = c("0.5","0.25","1","2")
+)+
+  
+  
+  labs(
+    title = "Cluster 1 vs Cluster 3",
+    x = "Estimate (log Odds Ratio)",
+    y = NULL,
+    color = "Genus"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.minor = element_blank(),
+    strip.text = element_text(face = "bold"),
+    legend.position = "none"    
+  )
+dev.off()
+
+
+```
+
+
+
+
+
+### 2 vs 3 
+
+
+
+
+```{r}
+# Iterar per tots els GO i gèneres:
+results_2_3 <- humann_long2_filtered %>%
+  filter(Cluster_aju %in% c("2", "3")) %>%
+  mutate(Cluster_bin = ifelse(Cluster_aju == "2", 0, 1)) %>%
+  group_by(GO_ID, Genus_agrup) %>%
+  group_map(~ analyze_GO(.y$GO_ID, .y$Genus_agrup, .x)) %>%
+  bind_rows()
+
+
+
+results_2_3$Comparison <- "Cluster_2_vs_3"
+
+#exponentiate = TRUE: aplica exp() a l’estimació i als intervals.
+# Com que és un model logístic (glm(..., family=binomial)), això converteix els coeficients (que estan en escala log-odds) en odds ratios (OR).
+
+colnames(results_2_3)[colnames(results_2_3) == "estimate"] <- "OR"
+colnames(results_2_3)[colnames(results_2_3) == "conf.low"] <- "CI_lower"
+colnames(results_2_3)[colnames(results_2_3) == "conf.high"] <- "CI_upper"
+
+# Obtenció estimate
+results_2_3 <- results_2_3 %>%
+  mutate(estimate = log(OR))
+
+summary(results_2_3)
+
+# q_value especie
+# ajust de múltiples tests per terme GO (perquè fas molts tests GO×genus).
+#  FDR de Benjamini-Hochberg:
+
+results_2_3 <- results_2_3 %>%
+  group_by(GO_ID) %>%   # o globalment sense agrupar
+  mutate(q_value = p.adjust(p.value, method = "fdr")) %>%
+  ungroup() %>%
+  mutate(neglogq = -log10(q_value))
+
+
+# Afegir GO grup
+go_mapping <- humann_long[,c("GO_ID","GO_group","GO_description")]
+
+go_mapping_unique <- go_mapping[!duplicated(go_mapping$GO_ID), ]
+results_2_3 <- merge(results_2_3, go_mapping_unique, by = "GO_ID", all.x = TRUE)
+
+
+
+saveRDS(results_2_3, "taula_forest_plot_top30_GO_perGenere_2vs3.rds")
+
+
+
+results_fit_2_3 <- results_2_3[results_2_3$p.value <= 0.05,]
+summary(results_fit_2_3)
+
+
+
+
+results_fit_2_3 <- results_fit_2_3[rowSums(is.na(results_fit_2_3)) != ncol(results_fit_2_3), ]
+# OR = round(OR, 2),
+#     CI_lower = round(CI[, 1], 2),
+#     CI_upper = round(CI[, 2], 2),
+
+```
+
+
+
+
+```{r}
+
+# Converteixes la llegenda en un objecte gràfic
+
+
+jpeg(paste0("figures/2_forest_plot_importancia_GO_genere_2_3.jpeg"),width=8,height=6,units="in",res=400)
+
+ggplot(results_fit_2_3, aes(x = OR, y = GO_description)) +
+  geom_vline(xintercept = 1, linetype = 2) +
+  geom_point(aes(size = neglogq, color = Genus), alpha = 0.85) +
+  
+  facet_grid(GO_group ~ ., scales = "free_y", space = "free_y", switch = "y") +
+  theme(strip.placement = "outside") +
+  scale_size_continuous(name = expression(-log[10](q)),
+                        breaks = c(2,4,6,8), range = c(2,8)) +
+  scale_color_manual(values = my_colors) +   # o scale_color_brewer(palette = "Set1")
+  
+  scale_x_log10(
+  name = "Odds Ratio (OR, log scale)",
+  limits = c(0.5, 2),        # límits visibles a l’eix
+  breaks = c(0.5, 0.25, 1, 2 ),
+  labels = c("0.5","0.25","1","2")
+)+
+  
+  
+  labs(
+    title = "Cluster 2 vs Cluster 3",
+    x = "Estimate (log Odds Ratio)",
+    y = NULL,
+    color = "Genus"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.minor = element_blank(),
+    strip.text = element_text(face = "bold"),
+    legend.position = "none"    
+  )
+dev.off()
+
+
+```
+
+
+
+
+

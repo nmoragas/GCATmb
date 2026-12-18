@@ -1,0 +1,937 @@
+---
+title: "1_descriptive_table"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+
+
+# INDEX
+
+ 
+
+# Llibreries
+
+```{r include=FALSE}
+
+library(openxlsx)
+library(dplyr)
+library(tidyr)
+
+```
+
+
+
+*################################*
+# LOAD DATA 
+*################################*
+
+
+```{r}
+
+
+#data<-readRDS(paste0("../4_diversity_analysis/0_data_transformation/0_rarefaction/ps_rarefied_GCAT_BEC_specie.rds"))
+data<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC_net.rds")
+
+metadata_SCD_2024 <- data.frame(sample_data(data)) 
+
+metadata_SCD_2024
+```
+
+
+```{r}
+# age
+summary(metadata_SCD_2024)
+
+
+n <- nrow(metadata_SCD_2024)
+```
+
+
+
+*#######################*
+#       SEX
+*#######################*
+
+
+```{r}
+
+table(metadata_SCD_2024$Sex)
+table(is.na(metadata_SCD_2024$Sex) )
+freq_table <- table(metadata_SCD_2024$Sex)
+
+
+# percentage
+ prop.table(freq_table) * 100
+```
+*########################*
+# Province
+*#######################*
+
+```{r}
+table(metadata_SCD_2024$Province)
+freq_table <- table(metadata_SCD_2024$Province)
+ prop.table(freq_table) * 100
+
+```
+
+
+*#######################*
+#       age
+*#######################*
+
+
+```{r}
+table(metadata_SCD_2024$AgeGroup)
+
+freq_table <- table(metadata_SCD_2024$AgeGroup)
+
+
+# percentage
+ prop.table(freq_table) * 100
+```
+
+
+
+*#######################*
+#       Geografic Origen
+*#######################*
+
+
+```{r}
+table(metadata_SCD_2024$Exposome_urbanization)
+table(is.na(metadata_SCD_2024$Exposome_urbanization))
+
+freq_table <- table(metadata_SCD_2024$Exposome_urbanization)
+
+
+# percentage
+ prop.table(freq_table) * 100
+```
+
+
+```{r}
+table(metadata_SCD_2024$Province)
+table(is.na(metadata_SCD_2024$Province))
+
+freq_table <- table(metadata_SCD_2024$Province)
+
+
+# percentage
+ prop.table(freq_table) * 100
+```
+
+*#######################*
+#      Education Level
+*#######################*
+
+
+```{r}
+table(metadata_SCD_2024$Studies)
+table(is.na(metadata_SCD_2024$Studies))
+
+freq_table <- table(metadata_SCD_2024$Studies)
+
+
+# percentage
+ prop.table(freq_table) * 100
+```
+
+
+
+
+*#######################*
+#      Ethnicity
+*#######################*
+
+
+```{r}
+table(metadata_SCD_2024$Ethnicity)
+table(is.na(metadata_SCD_2024$Ethnicity))
+
+
+freq_table <- table(metadata_SCD_2024$Ethnicity, useNA = "ifany")
+
+# Percentatges
+percent_table <- prop.table(freq_table) * 100
+
+print(percent_table)
+```
+
+
+
+*#######################*
+#      Smoking status
+*#######################*
+
+
+```{r}
+# actualitzada fw
+table(metadata_SCD_2024$smoking_habit_rv )
+table(is.na(metadata_SCD_2024$smoking_habit_rv))
+
+
+freq_table <- table(metadata_SCD_2024$smoking_habit_rv, useNA = "ifany")
+
+# Percentatges
+percent_table <- prop.table(freq_table) * 100
+
+print(percent_table)
+
+
+```
+
+
+
+
+*#######################*
+#    Alcohol consumption
+*#######################*
+
+
+```{r}
+# actualitzada fw
+table(metadata_SCD_2024$alcohol_epic_habit)
+table(is.na(metadata_SCD_2024$alcohol_epic_habit))
+
+
+
+freq_table <- table(metadata_SCD_2024$alcohol_epic_habit, useNA = "ifany")
+
+# Percentatges
+percent_table <- prop.table(freq_table) * 100
+
+print(percent_table)
+
+
+
+```
+
+
+```{r}
+# actualitzada fw
+table(metadata_SCD_2024$Alcohol_consumption)
+table(is.na(metadata_SCD_2024$Alcohol_consumption))
+
+
+
+freq_table <- table(metadata_SCD_2024$Alcohol_consumption, useNA = "ifany")
+
+# Percentatges
+percent_table <- prop.table(freq_table) * 100
+
+print(percent_table)
+
+
+
+```
+
+*#######################*
+#   diet_score_weighted
+*#######################*
+
+
+```{r}
+# actualitzat follow up
+
+hist(metadata_SCD_2024$diet_score_weighted, breaks = 30, main = "Histograma", xlab = "Variable")
+shapiro.test(metadata_SCD_2024$diet_score_weighted)
+library(moments)
+skewness(metadata_SCD_2024$diet_score_weighted)
+
+# Shapiro p-value < 0.001 → no normal
+# Skewness > 1 → asimetria forta
+
+
+metadata_SCD_2024$diet_score_weighted <- as.numeric(metadata_SCD_2024$diet_score_weighted)
+
+# ASIMETRIC
+median(metadata_SCD_2024$diet_score_weighted)
+IQR(metadata_SCD_2024$diet_score_weighted)
+
+# mean(metadata_SCD_2024$diet_score_weighted, na.rm = TRUE)
+# sd(metadata_SCD_2024$diet_score_weighted, na.rm = TRUE)
+
+
+
+table(is.na(metadata_SCD_2024$diet_score_weighted
+            ))
+```
+
+
+
+*#######################*
+#   BMI
+*#######################*
+
+
+```{r}
+# no actualització
+table(metadata_SCD_2024$bmi)
+table(is.na(metadata_SCD_2024$bmi))
+
+
+
+
+freq_table <- table(metadata_SCD_2024$bmi, useNA = "ifany")
+
+# Percentatges
+percent_table <- prop.table(freq_table) * 100
+
+print(percent_table)
+
+
+
+```
+
+
+
+
+
+*#######################*
+#  Diabetes
+*#######################*
+
+
+```{r}
+# actualitzat fw
+table(metadata_SCD_2024$Diabetes_rv24)
+table(is.na(metadata_SCD_2024$Diabetes_rv24))
+
+
+
+
+freq_table <- table(metadata_SCD_2024$Diabetes_rv24, useNA = "ifany")
+
+# Percentatges
+percent_table <- prop.table(freq_table) * 100
+
+print(percent_table)
+```
+
+*#######################*
+#  Risk factors
+*#######################*
+
+
+```{r}
+
+
+table(metadata_SCD_2024$HTA_rv)
+
+freq_table <- table(metadata_SCD_2024$HTA_rv, useNA = "ifany")
+table(is.na(metadata_SCD_2024$HTA_rv))
+
+
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+```
+
+
+
+
+```{r}
+table(metadata_SCD_2024$Hypercholesterolemia_rv)
+table(is.na(metadata_SCD_2024$Hypercholesterolemia_rv))
+freq_table <- table(metadata_SCD_2024$Hypercholesterolemia_rv, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+```
+
+
+*#######################*
+#  Cardiobascular disease
+*#######################*
+
+
+```{r}
+table(metadata_SCD_2024$Stroke_rv24)
+table(is.na(metadata_SCD_2024$Angina_rv24))
+
+freq_table <- table(metadata_SCD_2024$Stroke_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+
+```
+
+
+
+```{r}
+
+table(metadata_SCD_2024$Angina_rv24)
+table(is.na(metadata_SCD_2024$Angina_rv24))
+
+
+freq_table <- table(metadata_SCD_2024$Angina_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+```
+
+```{r}
+table(metadata_SCD_2024$Heart_attack_rv24)
+table(is.na(metadata_SCD_2024$Heart_attack_rv24))
+
+freq_table <- table(metadata_SCD_2024$Heart_attack_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+
+
+```
+
+
+
+```{r}
+
+# a modificar Cardiobascular_disease_rv
+metadata_SCD_2024$Cardiobascular_disease_rv24 <- c(NA)
+metadata_SCD_2024$Cardiobascular_disease_rv24[metadata_SCD_2024$Stroke_rv24 == "Yes" | metadata_SCD_2024$Heart_attack_rv24 == "Yes" | metadata_SCD_2024$Angina_rv24 == "Yes" ] <- "Yes" 
+
+
+
+table(metadata_SCD_2024$Cardiobascular_disease_rv24)
+freq_table <- table(metadata_SCD_2024$Cardiobascular_disease_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+```
+
+
+
+
+
+*#######################*
+#  Digestive diseases
+*#######################*
+
+
+```{r}
+
+# actualitzat fw 2018
+table(metadata_SCD_2024$Helicobacter_rv24)
+table(is.na(metadata_SCD_2024$Helicobacter_rv24))
+
+
+freq_table <- table(metadata_SCD_2024$Helicobacter_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+```
+
+
+
+```{r}
+table(metadata_SCD_2024$Chron_rv24)
+
+
+freq_table <- table(metadata_SCD_2024$Chron_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+```
+
+
+```{r}
+table(metadata_SCD_2024$Colitis_rv24)
+
+freq_table <- table(metadata_SCD_2024$Colitis_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+
+```
+
+
+```{r}
+table(metadata_SCD_2024$adenoma_polyp_rv24)
+
+
+
+freq_table <- table(metadata_SCD_2024$adenoma_polyp_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+```
+
+
+```{r}
+table(metadata_SCD_2024$CRC_rv24)
+
+
+freq_table <- table(metadata_SCD_2024$CRC_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+
+```
+
+
+```{r}
+table(metadata_SCD_2024$Digestive_disease_rv24)
+
+freq_table <- table(metadata_SCD_2024$Digestive_disease_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+```
+
+
+```{r}
+table(metadata_SCD_2024$IBD)
+
+
+
+freq_table <- table(metadata_SCD_2024$IBD, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+```
+
+
+
+
+*#######################*
+#  Women related health
+*#######################*
+
+
+```{r}
+metadata_SCD_2024_wm <- metadata_SCD_2024[metadata_SCD_2024$Sex == "Female",]
+```
+
+
+
+```{r}
+hist(metadata_SCD_2024_wm$Age_st_menarche, breaks = 30, main = "Histograma", xlab = "Variable")
+shapiro.test(metadata_SCD_2024_wm$Age_st_menarche)
+library(moments)
+skewness(metadata_SCD_2024_wm$Age_st_menarche)
+
+# Shapiro p-value < 0.001 → no normal
+# Skewness > 1 → asimetria forta
+
+
+table(is.na(metadata_SCD_2024_wm$Age_st_menarche))
+
+
+# simetric
+
+
+mean(metadata_SCD_2024_wm$Age_st_menarche, na.rm = TRUE)
+ sd(metadata_SCD_2024_wm$Age_st_menarche, na.rm = TRUE)
+
+table(is.na(metadata_SCD_2024_wm$Age_st_menarche))
+```
+
+
+
+```{r}
+
+metadata_SCD_2024_wm$Age_st_menopause_rv <- as.numeric(metadata_SCD_2024_wm$Age_st_menopause_rv)
+mean(metadata_SCD_2024_wm$Age_st_menopause_rv, na.rm = TRUE)
+sd(metadata_SCD_2024_wm$Age_st_menopause_rv, na.rm = TRUE)
+```
+
+
+```{r}
+
+table(metadata_SCD_2024_wm$Fibroadenoma_rv24)
+
+freq_table <- table(metadata_SCD_2024_wm$Fibroadenoma_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+```
+
+
+```{r}
+table(metadata_SCD_2024_wm$Breast_cyst_rv)
+
+
+freq_table <- table(metadata_SCD_2024_wm$Breast_cyst_rv, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+```
+
+
+
+```{r}
+table(metadata_SCD_2024_wm$Breast_other)
+
+freq_table <- table(metadata_SCD_2024_wm$Breast_other, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+
+```
+
+
+```{r}
+table(metadata_SCD_2024_wm$BC_rv24) # si actualitzat, sense nous casos
+
+freq_table <- table(metadata_SCD_2024_wm$BC_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+```
+
+
+```{r}
+table(metadata_SCD_2024_wm$Breast_disease_rv24)
+
+freq_table <- table(metadata_SCD_2024_wm$Breast_disease_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+```
+
+
+```{r}
+
+table(metadata_SCD_2024_wm$Oral_contraceptive_rv)
+table(is.na(metadata_SCD_2024_wm$Oral_contraceptive_rv) )
+
+freq_table <- table(metadata_SCD_2024_wm$Oral_contraceptive_rv, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+```
+
+
+```{r}
+
+
+table(metadata_SCD_2024_wm$Hormone_replacement_therapy_rv)
+table(is.na(metadata_SCD_2024_wm$Hormone_replacement_therapy_rv) )
+
+
+freq_table <- table(metadata_SCD_2024_wm$Hormone_replacement_therapy_rv, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+```
+
+
+
+
+*#######################*
+#  Men related health
+*#######################*
+
+
+```{r}
+
+metadata_SCD_2024_man <- metadata_SCD_2024[metadata_SCD_2024$Sex == "Male",]
+
+table(metadata_SCD_2024_man$PC_rv24)
+
+
+freq_table <- table(metadata_SCD_2024_man$PC_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+```
+
+
+
+*#######################*
+#  Autoimmune diseases
+*#######################*
+
+Psoriasis
+Arthritis
+
+
+
+```{r}
+table(metadata_SCD_2024$Psoriasis_rv24)
+
+freq_table <- table(metadata_SCD_2024$Psoriasis_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+
+```
+
+
+```{r}
+table(metadata_SCD_2024$Arthritis_rv24)
+
+
+freq_table <- table(metadata_SCD_2024$Arthritis_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+```
+
+
+```{r}
+
+table(metadata_SCD_2024$Autoimmune_diseases_rv24)
+
+freq_table <- table(metadata_SCD_2024$Autoimmune_diseases_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+```
+
+
+*#######################*
+#  Respiratory diseases
+*#######################*
+
+Rinitis
+EPOC
+Asma
+
+
+```{r}
+
+
+table(metadata_SCD_2024$Rinitis_rv24)
+
+
+freq_table <- table(metadata_SCD_2024$Rinitis_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+```
+
+
+```{r}
+table(metadata_SCD_2024$EPOC_rv24)
+
+freq_table <- table(metadata_SCD_2024$EPOC_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+```
+
+
+```{r}
+table(metadata_SCD_2024$Asma_rv24)
+
+freq_table <- table(metadata_SCD_2024$Asma_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+
+```
+
+
+```{r}
+
+table(metadata_SCD_2024$Respiratory_diseases_rv24)
+
+
+freq_table <- table(metadata_SCD_2024$Respiratory_diseases_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+```
+
+
+
+*#######################*
+#  Cancer
+*#######################*
+
+
+
+
+```{r}
+
+table(metadata_SCD_2024$cancer_rv24)
+
+freq_table <- table(metadata_SCD_2024$cancer_rv24, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+
+```
+
+
+
+
+
+*#######################*
+#  AINES
+*#######################*
+
+
+
+
+```{r}
+# "1=Menys d'un cop al mes;
+# 2=Un cop al mes o més però menys d'un cop a la setmana;
+# 3=Més d'un cop a la setmana però menys d'un cop al dia;
+# 4=Una cop al dia;
+# 5=Més d'un cop al dia;
+# 0=No ho sap/No contesta"
+
+
+table(metadata_SCD_2024$AINES_bl)
+freq_table <- table(metadata_SCD_2024$AINES_bl, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+
+
+
+```
+
+
+
+*#######################*
+#  MEDICATION
+*#######################*
+
+
+
+
+```{r}
+
+table(metadata_SCD_2024$Med_bl)
+
+
+freq_table <- table(metadata_SCD_2024$Med_bl, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+```
+
+```{r}
+
+table(metadata_SCD_2024$med_category)
+
+
+freq_table <- table(metadata_SCD_2024$med_category, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+
+
+# med_categori, no imputar sino crear
+table(metadata_SCD_2024$med_category,metadata_SCD_2024$antibiotics )
+
+```
+
+*#################################*
+#  Antibiotics / probiotics feces 
+*#################################*
+
+
+
+```{r}
+
+table(metadata_SCD_2024$antibiotics)
+table(is.na(metadata_SCD_2024$antibiotics))
+
+freq_table <- table(metadata_SCD_2024$antibiotics, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+```
+
+
+```{r}
+
+table(metadata_SCD_2024$last_week_probiotic)
+table(is.na(metadata_SCD_2024$last_week_probiotic))
+
+freq_table <- table(metadata_SCD_2024$last_week_probiotic, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+```
+
+
+
+```{r}
+
+table(metadata_SCD_2024$last_week_prebiotic)
+table(is.na(metadata_SCD_2024$last_week_prebiotic))
+
+freq_table <- table(metadata_SCD_2024$last_week_prebiotic, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+```
+
+
+
+```{r}
+############# PENDENT med_category
+
+table(metadata_SCD_2024$med_category, metadata_SCD_2024$med_category)
+table(is.na(metadata_SCD_2024$med_category))
+
+freq_table <- table(metadata_SCD_2024$any_drugs, useNA = "ifany")
+percent_table <- prop.table(freq_table) * 100
+print(percent_table)
+
+
+
+
+metadata_SCD_2024[is.na(metadata_SCD_2024$med_category),] 
+```
+
+*#################################*
+# activitat fisica 
+*#################################*
+
+
+
+```{r}
+hist(metadata_SCD_2024$phyA_mets_week_rv, breaks = 30, main = "Histograma", xlab = "Variable")
+shapiro.test(metadata_SCD_2024$phyA_mets_week_rv)
+library(moments)
+skewness(metadata_SCD_2024$phyA_mets_week_rv)
+
+# Shapiro p-value < 0.001 → no normal
+# Skewness > 1 → asimetria forta
+
+
+table(is.na(metadata_SCD_2024$phyA_mets_week_rv))
+metadata_SCD_2024$phyA_mets_week_rv <- as.numeric(metadata_SCD_2024$phyA_mets_week_rv)
+
+# ASIMETRIC
+median(metadata_SCD_2024$phyA_mets_week_rv)
+IQR(metadata_SCD_2024$phyA_mets_week_rv)
+
+
+# mean(metadata_SCD_2024$phyA_mets_week_rv, na.rm = TRUE)
+# sd(metadata_SCD_2024$phyA_mets_week_rv, na.rm = TRUE)
+
+
+```
+
+*#################################*
+# Workday sedentary  (h/day) 
+*#################################*
+
+
+```{r}
+#Workday sedentary  (h/day) 
+hist(metadata_SCD_2024$Sedentarisme_laborable_tiempo_fw, breaks = 30, main = "Histograma", xlab = "Variable")
+shapiro.test(metadata_SCD_2024$Sedentarisme_laborable_tiempo_fw)
+library(moments)
+skewness(metadata_SCD_2024$Sedentarisme_laborable_tiempo_fw)
+
+# Shapiro p-value < 0.001 → no normal
+# Skewness > 1 → asimetria forta
+
+
+table(is.na(metadata_SCD_2024$Sedentarisme_laborable_tiempo_fw))
+
+
+median(metadata_SCD_2024$Sedentarisme_laborable_tiempo_fw)
+IQR(metadata_SCD_2024$Sedentarisme_laborable_tiempo_fw)
+
+
+# mean(metadata_SCD_2024$Sedentarisme_laborable_tiempo_fw, na.rm = TRUE)
+# sd(metadata_SCD_2024$Sedentarisme_laborable_tiempo_fw, na.rm = TRUE)
+
+
+```
+

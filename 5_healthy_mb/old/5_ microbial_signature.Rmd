@@ -1,0 +1,1609 @@
+---
+title: "Differential abundance"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+
+
+```{r include=FALSE}
+
+library(phyloseq)
+library(ggplot2)
+
+library(ANCOMBC)
+
+library(microbiome)
+library(openxlsx)
+
+library(mia)
+#library(ggpubr )
+
+#library(tidyr)
+library(dplyr)
+
+library(ggplot2)
+
+
+#library(MicrobiomeStat)
+
+
+```
+
+
+#########################
+# 0 DATA PREPARATION
+#########################
+
+
+## a Declaració de funcions
+
+```{r}
+#source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/normalization.R")
+
+```
+
+
+## b Càrrega de les dades  
+
+
+Modificar segons el que es vulgui mirar:
+
+
+```{r}
+
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/5_healthy_mb")
+
+# colours
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+colour <- c("#a39dbf","#D9AD29FF","salmon3"  )
+```
+
+
+```{r}
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC.rds")
+
+otu_table <- as.data.frame(otu_table(t(phylo)))
+
+# covariables
+covariates3 <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/covariates_diversity_all.rds")
+all_covariable <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/0_metadata_preprocessing/metadata_merge_bl_fw2018.rds")
+
+
+heatlhy_score <- readRDS("heatlhy_score.rds")  
+
+
+sample_table <- data.frame(sample_data(phylo))
+
+identical(rownames(sample_table), rownames(heatlhy_score))
+sample_data(phylo) <- sample_data(heatlhy_score)
+
+
+sample_table <- heatlhy_score
+sample_table
+
+
+table(sample_table$heatlhy_var)
+# Healthy  Moderate Unhealthy 
+#     875       399        25 
+
+
+
+zeros_abund <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/zeros_abund_sp.rds") 
+
+
+identical(rownames(zeros_abund), rownames(sample_table))
+
+```
+
+
+## c - Preparació dades
+
+
+```{r}
+# Preparació covariables:
+
+## Variables incloses en el healthy score: 
+#   [Cardiobascular disease] ok
+# 	[Digestive diseases] ok
+# 	[Diabetes] ok
+# 	[Autoimmune diseases] ok
+# 	[Respiratory diseases] ok
+# 	adenonomes/plyps   ok
+#   "Fibroadenoma"  /"Breast_cyst" /   "Breast_other"     ---------------- NO
+# 	[cancer] ok
+# 	
+# 	[HTA] ok
+# 	[Hypercholesterolemias] ok
+# 	[BMI - obesitat] 1 obesitat >30 / +0.5 sobrepes = 25 - 30 ---- ok
+# 	
+# 	[activitat fisica] ok
+# 	[dieta_mediterrania] ok
+# 	[Alcohol consumption] - ok
+# 	[Smoking status]
+
+
+
+colnames(covariates3)
+
+cov_sel <- covariates3[,c(1:2,30, 12:13, 15,20:21,  17, 24,10, 11, 3, 27,  28, 33,8 )]
+
+
+
+# FLATEN - "Fibroadenoma"  /"Breast_cyst" /   "Breast_other" 
+all_covariable_sel <- all_covariable[,c(2,116, 117, 38)]
+rownames(all_covariable_sel) <- all_covariable_sel$id_icobiobanc
+all_covariable_sel$id_icobiobanc <- NULL
+## ordenar files:
+all_covariable_sel <- all_covariable_sel[match(rownames(cov_sel), rownames(all_covariable_sel) ),]
+
+
+  
+
+
+# unio
+identical(rownames(all_covariable_sel), rownames(cov_sel))
+covaravle_sel <- cbind(cov_sel, all_covariable_sel )
+
+
+
+
+```
+
+
+
+```{r}
+# healthy_score - afegir healthy_score a les dades
+identical(rownames(heatlhy_score), rownames(covaravle_sel))
+
+covaravle_sel$healthy_score <- heatlhy_score$heatlhy_score
+covaravle_sel$healthy_var <- heatlhy_score$heatlhy_var
+```
+
+
+
+```{r}
+# Modificació variables
+
+covaravle_sel$Fibroadenoma_rv[is.na(covaravle_sel$Fibroadenoma_rv)] <- "No"
+covaravle_sel$Fibroadenoma_rv <- as.factor(covaravle_sel$Fibroadenoma_rv)
+
+covaravle_sel$Breast_cyst_rv[is.na(covaravle_sel$Breast_cyst_rv)] <- "No"
+covaravle_sel$Breast_cyst_rv <- as.factor(covaravle_sel$Breast_cyst_rv)
+
+covaravle_sel$Breast_other[is.na(covaravle_sel$Breast_other)] <- "No"
+covaravle_sel$Breast_other <- as.factor(covaravle_sel$Breast_other)
+
+
+str(covaravle_sel)
+
+
+
+# 
+# Establir No com a referència
+cols <- c("antibiotic", "Diabetes_rv", "Cardiobascular_disease_rv", "Digestive_disease_rv", "Autoimmune_diseases_rv", "Respiratory_diseases_rv", "adenoma_polyp_rv", "cancer_rv", "HTA_rv", "Hypercholesterolemia_rv")
+covaravle_sel[cols] <- lapply(covaravle_sel[cols], function(x) {
+  factor(x, levels = c("No", "Yes"))
+})
+
+# altres
+covaravle_sel$smoking_habit_rv <- factor(covaravle_sel$smoking_habit_rv, levels = c("non smoker", "ex-smoker", "smoker"))
+covaravle_sel$healthy_var <- factor(covaravle_sel$healthy_var, levels = c("Healthy", "Moderate", "Unhealthy"))
+
+             
+
+str(covaravle_sel)
+```
+
+## d - new phyloseq object
+
+
+```{r}
+
+# generació nou phylo seq. 
+# phyloseq_item = phyloseq(otu_table(t(otu_table), taxa_are_rows = TRUE),
+#                            sample_data(covaravle_sel))
+# saveRDS(phyloseq_item, "3_phyloseq_item.rds")
+# saveRDS(covaravle_sel, "3_covaravle_sel.rds")
+
+```
+
+
+```{r}
+
+# generació nou phylo seq. - amb filtres pasats
+
+tax_table <- as.data.frame(tax_table(phylo))
+
+table(colnames(zeros_abund) %in% tax_table$Species)
+identical(colnames(zeros_abund) , tax_table$Species)
+
+
+# tax
+tax_table_sel <- tax_table[tax_table$Species %in% colnames(zeros_abund),]
+tax_table_sel <-tax_table_sel[match(colnames(zeros_abund),tax_table_sel$Species ),]
+
+table(colnames(zeros_abund) %in% tax_table_sel$Species)
+identical(colnames(zeros_abund) , tax_table_sel$Species)
+colnames(zeros_abund) <- rownames(tax_table_sel)
+identical(colnames(zeros_abund) , rownames(tax_table_sel))
+
+colnames(zeros_abund)
+
+identical(rownames(zeros_abund) , rownames(covaravle_sel))
+
+
+
+
+
+# new phyloseq
+
+OTU = otu_table(t(zeros_abund), taxa_are_rows = TRUE)
+  TAX = tax_table(as.matrix(tax_table_sel) )
+  samples = sample_data(covaravle_sel)
+  
+  all(rownames(OTU) == rownames(TAX))
+  
+phyloseq_item_zeroabun <- phyloseq(OTU, TAX, samples)
+  
+  
+
+
+```
+
+
+```{r}
+saveRDS(phyloseq_item_zeroabun, "3_phyloseq_item_zeroabun.rds")
+saveRDS(covaravle_sel, "3_covaravle_sel.rds")
+```
+
+
+
+
+```{r}
+phyloseq_item_zeroabun <- readRDS("3_phyloseq_item_zeroabun.rds") 
+covaravle_sel <- readRDS("3_covaravle_sel.rds") 
+```
+
+
+
+
+
+################################
+# 1 ANCOMBC
+################################
+
+
+##########################
+##    a ADCOMBC         
+##########################
+
+
+'ancombc' has been fully evolved to 'ancombc2'. 
+
+```{r}
+# generació nou phyloseq amb les dades filtrades (zeros_abund). Per aplicar ADCOMBC es necessari un objecte phyloseq
+
+
+
+levels(sample_table$heatlhy_var)
+  
+sample_table$heatlhy_var <- factor(sample_table$heatlhy_var, levels = c("Healthy", "Moderate", "Unhealthy"))
+
+
+
+# phyloseq_item = phyloseq(otu_table(t(zeros_abund), taxa_are_rows = TRUE),
+#                           sample_data(sample_table))
+
+factor(sample_table$heatlhy_var)
+
+
+sample_data(phyloseq_item_zeroabun)
+
+
+
+```
+
+
+```{r eval=FALSE, include=FALSE}
+# Run ancombc function
+# opcio1
+out = ancombc(
+  data = phyloseq_item_zeroabun, 
+  formula = "healthy_var + Sex + Age", 
+  p_adj_method = "fdr", 
+  #prv_cut = 0, # no prev filtering necessary anymore 
+  lib_cut = 0, 
+  group = "healthy_var", 
+  struc_zero = TRUE, 
+  neg_lb = TRUE, 
+  tol = 1e-5, 
+  max_iter = 100, 
+  conserve = TRUE, 
+  alpha = 0.05, 
+  global = TRUE
+)
+
+
+
+
+res <- out$res
+
+global_res <-out$res$diff_abn
+global_res
+
+
+
+
+
+
+
+saveRDS(out, "5_ancombc_heatlhy_var_sp_asjusted.rds") # guardat perque tarda molt a generar-se el model
+
+```
+
+
+```{r}
+out <- readRDS("5_ancombc_heatlhy_var_sp_asjusted.rds")
+
+
+
+
+res <- out$res
+
+global_res <-out$res$diff_abn
+global_res
+
+
+# vs ACTIVO
+global_res[global_res$healthy_varModerate == "TRUE",] # 57
+global_res[global_res$healthy_varUnhealthy == "TRUE",] # 54
+
+
+
+ancom_true_all <- global_res$taxon[global_res$healthy_varModerate == "TRUE" | global_res$healthy_varUnhealthy == "TRUE"]
+
+table(duplicated(ancom_true_all))
+
+ancom_true_moderate <- global_res$taxon[global_res$healthy_varModerate == "TRUE" ]
+ancom_true_unhealthy <- global_res$taxon[ global_res$healthy_varUnhealthy == "TRUE"]
+
+length(ancom_true_unhealthy) # [1] 54
+
+table(ancom_true_moderate %in% ancom_true_unhealthy)
+
+# FALSE  TRUE 
+#    37    20 
+   
+   
+```
+
+
+
+
+
+
+
+```{r echo=FALSE}
+
+# unhealthy
+
+
+p_value <- out$res$p_val
+p_value <- p_value[p_value$taxon %in% c(ancom_true_unhealthy ),]
+
+p_value$`(Intercept)` <- NULL
+p_value$SexMale <- NULL
+p_value$Age <- NULL
+p_value$healthy_varModerate <- NULL
+colnames(p_value)
+
+colnames(p_value) <- c("taxon", "altered_pval")
+
+
+
+
+
+p_value_aj <- out$res$q_val
+p_value_aj <- p_value_aj[p_value_aj$taxon %in% ancom_true_unhealthy,]
+colnames(p_value_aj)
+
+p_value_aj$`(Intercept)` <- NULL
+p_value_aj$SexMale <- NULL
+p_value_aj$Age <- NULL
+p_value_aj$healthy_varModerate <- NULL
+
+colnames(p_value_aj) <- c("taxon", "altered_qval")
+
+
+lfc_aj <- out$res$lfc
+lfc_aj <- lfc_aj[lfc_aj$taxon %in% ancom_true_unhealthy ,]
+colnames(lfc_aj)
+
+lfc_aj$`(Intercept)` <- NULL
+lfc_aj$SexMale <- NULL
+lfc_aj$Age <- NULL
+lfc_aj$healthy_varModerate <- NULL
+
+colnames(lfc_aj) <- c("taxon", "altered_lfc")
+
+
+se_aj <- out$res$se
+se_aj <- se_aj[lfc_aj$taxon %in% ancom_true_unhealthy,]
+colnames(se_aj)
+
+se_aj$`(Intercept)` <- NULL
+se_aj$SexMale <- NULL
+se_aj$Age <- NULL
+se_aj$healthy_varModerate <- NULL
+
+
+colnames(se_aj) <- c("taxon","altered_se")
+
+
+
+
+ancom_true_unhealthy <- merge(p_value,p_value_aj, by = "taxon" )
+ancom_true_unhealthy <- merge(ancom_true_unhealthy,lfc_aj, by = "taxon" )
+ancom_true_unhealthy <- merge(ancom_true_unhealthy,se_aj, by = "taxon" )
+
+
+ancom_true_unhealthy <- ancom_true_unhealthy[order(ancom_true_unhealthy$altered_qval ), ]
+ancom_true_unhealthy
+
+ancom_true_unhealthy$sp <- gsub(".*;", "",ancom_true_unhealthy$taxon )
+ancom_true_unhealthy
+
+ancom_true_unhealthy[order(-abs(ancom_true_unhealthy$altered_lfc)), ]
+
+
+
+
+
+
+# group
+ancom_true_unhealthy$altered_group[ancom_true_unhealthy$altered_lfc > 0] <- "Enriched"
+ancom_true_unhealthy$altered_group[ancom_true_unhealthy$altered_lfc < 0] <- "Depleted"
+
+
+ancom_true_unhealthy <- ancom_true_unhealthy[order(-abs(ancom_true_unhealthy$altered_lfc)),]
+ancom_true_unhealthy
+
+rownames(ancom_true_unhealthy) <- NULL
+
+ancom_true_unhealthy
+```
+
+
+
+```{r echo=FALSE}
+
+# moderate
+
+
+p_value <- out$res$p_val
+p_value <- p_value[p_value$taxon %in% c(ancom_true_moderate ),]
+
+p_value$`(Intercept)` <- NULL
+p_value$SexMale <- NULL
+p_value$Age <- NULL
+p_value$healthy_varUnhealthy <- NULL
+colnames(p_value)
+
+colnames(p_value) <- c("taxon", "moderate_pval")
+
+
+
+
+
+p_value_aj <- out$res$q_val
+p_value_aj <- p_value_aj[p_value_aj$taxon %in% ancom_true_moderate,]
+colnames(p_value_aj)
+
+p_value_aj$`(Intercept)` <- NULL
+p_value_aj$SexMale <- NULL
+p_value_aj$Age <- NULL
+p_value_aj$healthy_varUnhealthy <- NULL
+
+colnames(p_value_aj) <- c("taxon", "moderate_qval")
+
+
+lfc_aj <- out$res$lfc
+lfc_aj <- lfc_aj[lfc_aj$taxon %in% ancom_true_moderate ,]
+colnames(lfc_aj)
+
+lfc_aj$`(Intercept)` <- NULL
+lfc_aj$SexMale <- NULL
+lfc_aj$Age <- NULL
+lfc_aj$healthy_varUnhealthy <- NULL
+
+colnames(lfc_aj) <- c("taxon", "moderate_lfc")
+
+
+se_aj <- out$res$se
+se_aj <- se_aj[lfc_aj$taxon %in% ancom_true_moderate,]
+colnames(se_aj)
+
+se_aj$`(Intercept)` <- NULL
+se_aj$SexMale <- NULL
+se_aj$Age <- NULL
+se_aj$healthy_varUnhealthy <- NULL
+
+
+colnames(se_aj) <- c("taxon","moderate_se")
+
+
+
+
+ancom_true_moderate <- merge(p_value,p_value_aj, by = "taxon" )
+ancom_true_moderate <- merge(ancom_true_moderate,lfc_aj, by = "taxon" )
+ancom_true_moderate <- merge(ancom_true_moderate,se_aj, by = "taxon" )
+
+
+ancom_true_moderate <- ancom_true_moderate[order(ancom_true_moderate$moderate_qval ), ]
+ancom_true_moderate
+
+ancom_true_moderate$sp <- gsub(".*;", "",ancom_true_moderate$taxon )
+ancom_true_moderate
+
+ancom_true_moderate[order(-abs(ancom_true_moderate$moderate_lfc)), ]
+
+
+
+
+# group
+ancom_true_moderate$moderate_group[ancom_true_moderate$moderate_lfc > 0] <- "Enriched"
+ancom_true_moderate$moderate_group[ancom_true_moderate$moderate_lfc < 0] <- "Depleted"
+
+
+ancom_true_moderate <- ancom_true_moderate[order(-abs(ancom_true_moderate$moderate_lfc)),]
+ancom_true_moderate
+
+rownames(ancom_true_moderate) <- NULL
+
+ancom_true_moderate
+```
+
+
+
+```{r}
+# merge:
+ancom_true_moderate
+ancom_true_unhealthy
+
+table(ancom_true_moderate$sp %in% ancom_true_unhealthy$sp)
+# FALSE  TRUE 
+#    37    20 
+
+
+ancom_true_merge <- merge(ancom_true_moderate, ancom_true_unhealthy, by = "taxon")
+ancom_true_merge #20
+
+
+table(ancom_true_merge$altered_group, ancom_true_merge$moderate_group)
+  #             Depleted Enriched
+  # Depleted       15        0
+  # Enriched        0        5
+
+
+ancom_true_merge[ancom_true_merge$moderate_group == "Enriched",]
+# CAG-81_sp000435795
+# Enterocloster_bolteae
+# Mediterraneibacter_torques
+# UBA9502_sp900538475
+# Bacteroides_fluxus
+
+```
+
+
+```{r}
+# save
+
+
+saveRDS(ancom_true_moderate, "5_ancom_true_moderate.rds" )
+saveRDS(ancom_true_unhealthy, "5_ancom_true_unhealthy.rds" )
+saveRDS(ancom_true_merge, "5_ancom_true_merge.rds")
+
+
+
+### PENDENT guardar xls
+```
+
+
+
+## b BarPlot log fold change mean 
+
+
+
+
+```{r echo=FALSE}
+
+######################### PENDENT PLOTS
+ancom_true_unhealthy_top25 <- ancom_true_unhealthy[c(1:25),]
+ 
+
+png(paste0("figures/2.1_barplot_diff_abund_by_log2_heltVSunhelt_zeros_abundance.png"),res=300,width=2500,height=2000)
+
+  ggplot(ancom_true_unhealthy_top25, aes(x = reorder(sp, unhel_lfc), y = unhel_lfc, fill = group)) +
+  geom_bar(stat = "identity",  color = "black", alpha = 0.7) +
+  scale_fill_manual(values=c("salmon3" ,"#a39dbf"   ))+
+  geom_errorbar(aes(ymin = unhel_lfc - unhel_se, ymax = unhel_lfc + unhel_se), width = 0.2) +
+  coord_flip() +
+  xlab("Species") +
+  ylab("Log Fold Change (log2)") +
+  ggtitle("Differential Abundance Healthy vs Unhealthy") +  
+  theme_minimal()  +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 17, hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),  # Elimina el títol de la llegenda
+                legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+  dev.off() 
+  
+```
+
+#################
+# 2 RATIO
+#################
+
+ràtio Firmicutes/Bacteroidetes (ara coneguda com Bacillota/Bacteroidota)
+
+```{r}
+
+otu_table <- as.data.frame(otu_table(phylo))  # Extreure la taula OTU/ASV
+tax_table <- as.data.frame(tax_table(phylo))  # Extreure la taula taxonòmica
+
+
+# Assegurar-se que els noms dels phyla estan correctes
+table(tax_table$Phylum)
+firmicutes_abund <- colSums(otu_table[tax_table$Phylum == "Bacillota", , drop=FALSE])
+bacteroidetes_abund <- colSums(otu_table[tax_table$Phylum == "Bacteroidota", , drop=FALSE])
+
+
+FB_ratio <- firmicutes_abund / bacteroidetes_abund
+identical(names(FB_ratio), rownames(covaravle_sel))
+# [1] TRUE
+
+covaravle_sel$FB_ratio <- FB_ratio
+
+
+```
+
+```{r}
+# boxplot
+colors <- c(  "#a39dbf", "#D9AD29FF","salmon3" ,"lightgrey", "darkseagreen" )
+
+covaravle_sel$heatlhy_var <- factor(covaravle_sel$heatlhy_var, levels = c("Healthy", "Moderate", "Unhealthy"))
+my_comparisons <- list(  c("Healthy", "Moderate"), c("Healthy", "Unhealthy"),  c("Moderate", "Unhealthy"))
+
+
+jpeg(paste0("figures/5_Boxplot_healthy_score_FB_ratio.jpeg"),width=6,height=5,units="in",res=400)
+ggboxplot(covaravle_sel, x = "heatlhy_var", y = "FB_ratio",
+          color = "heatlhy_var", palette = colors,
+          title = "FB_ratio") +
+  xlab("") +
+  ylab("FB_ratio") +
+  stat_compare_means(comparisons = my_comparisons) +
+  # annotate("text", x =1, y = -3,
+  #          label = pval_text,
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  
+  theme(axis.text.x = element_text(size = 15),
+        axis.text.y = element_text(size = 15),
+        axis.title = element_text(size = 15),
+        plot.title = element_text(hjust = 0),
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5))
+dev.off()    
+
+```
+
+
+
+
+#################
+# 3 RF
+#################
+
+## a Data load
+
+
+```{r}
+# data variable interes
+# dades
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC.rds")
+covaravle_sel <- readRDS("3_covaravle_sel.rds") 
+
+
+# healthy_var <- data.frame(ID = rownames(covaravle_sel),
+#                           heatlhy_var = covaravle_sel$heatlhy_var)
+
+healthy_var <- covaravle_sel[,c(1,2,22)]
+healthy_var$ID <- rownames(healthy_var)
+healthy_var
+```
+
+```{r}
+# unir amb dades nuivells especies
+otu_table <- as.data.frame(t(otu_table(phylo)) )
+otu_table$ID <- rownames(otu_table)
+
+oversampling_data_table <- merge(otu_table, healthy_var, by = "ID" )
+rownames(oversampling_data_table) <- oversampling_data_table$ID
+oversampling_data_table$ID <- NULL
+```
+
+
+
+## b_Oversampling unhealthy samples
+
+
+
+ 
+```{r}
+val_data <- oversampling_data_table
+
+library(DMwR)
+
+set.seed(123)
+
+# Aplicar SMOTE
+
+
+## la variable data ha de ser un factor
+
+val_data$Row.names <- NULL
+
+val_data$heatlhy_var <- as.factor(val_data$heatlhy_var)
+str(val_data)
+
+
+smote_data <- SMOTE(heatlhy_var ~ ., val_data, perc.over = 50,  perc.under = 2000)
+
+table(smote_data$heatlhy_var)
+
+    #  Healthy  Moderate Unhealthy 
+      #157        83        37 
+
+
+smote_data$heatlhy_var <- factor(smote_data$heatlhy_var, levels = c("Healthy", "Moderate", "Unhealthy"))
+
+
+saveRDS(smote_data, "5_smote_data.rds")
+
+```
+
+
+
+
+
+## 3.1 RF model - unhealthy
+
+
+### a selecció especies
+
+```{r}
+
+
+# selecció especies per al model
+
+
+# resultats ANCOMBC
+ancom_true_unhealthy <- readRDS( "5_ancom_true_moderate.rds")
+ancom_true_moderate <- readRDS( "5_ancom_true_unhealthy.rds")
+ancom_true_merge <- readRDS( "5_ancom_true_merge.rds")
+
+
+
+
+# selecció especies sig. ANCOMBC
+otu_table <- smote_data # habent fet oversampling
+#otu_table <- oversampling_data_table # sense oversampling
+
+table(ancom_true_unhealthy$taxon %in% colnames(otu_table)  )
+
+RF_data_table <- otu_table[colnames(otu_table) %in% ancom_true_unhealthy$taxon]
+#otu_table_ancom$ID <- rownames(otu_table_ancom)
+
+table(identical(rownames(RF_data_table), rownames(smote_data)) )
+RF_data_table$heatlhy_var <- smote_data$heatlhy_var
+RF_data_table$Sex <- smote_data$Sex
+RF_data_table$Age <- smote_data$Age
+RF_data_table
+```
+
+
+```{r}
+# eliminar moderate
+
+RF_data_table <- RF_data_table[RF_data_table$heatlhy_var != "Moderate",]
+RF_data_table$heatlhy_var <- droplevels(RF_data_table$heatlhy_var)
+```
+
+
+
+### b residus edat i sexe
+
+```{r}
+# Ajustar cada variable predictor per edat i sexe
+ RF_data_table  # Copiem el dataset
+
+
+
+
+ # Llistat d’espècies diferencials (exemple: surt d’ANCOMBC)
+species_diff <- c(colnames(RF_data_table[,c(1:57)]))  # ← Canvia-ho per la teva llista
+
+
+
+# Generem els residus ajustats
+residuals_df <- RF_data_table  # Copiem les dades
+
+for (feature in species_diff) {
+  model <- lm(RF_data_table[[feature]] ~ RF_data_table$Age + RF_data_table$Sex, na.action = na.exclude)
+  residuals_df[[feature]] <- residuals(model)  # Guardem els residus
+}
+
+
+
+# Eliminem les covariables (Age i Sex ja no són necessaris)
+residuals_df <- residuals_df[, c(species_diff, "heatlhy_var")]
+residuals_df
+
+
+
+```
+
+
+
+### c train / test data
+
+
+```{r}
+# load data
+
+
+# generacií train / test
+set.seed(1234)
+train_index <- sample(nrow(residuals_df), 0.75*nrow(residuals_df))
+
+#TRAINING_set: 
+train_data <- residuals_df[train_index,]
+table(train_data$heatlhy_var)
+#Healthy  Moderate Unhealthy 
+#     643       314        17 
+
+
+#TEST_SET:
+test_data <- residuals_df[-train_index,]
+table(test_data$heatlhy_var)
+#Mucosa Normal  Tumor 
+#   232        85         8 
+
+
+```
+
+### d Randomforest
+
+```{r eval=FALSE, include=FALSE}
+
+# Semilla
+set.seed(123) 
+
+#features <- setdiff(names(train), "type_bin")
+
+
+library(randomForest)
+
+   
+rf1 <- randomForest(
+  x = train_data[, colnames(train_data) != "heatlhy_var"],  
+  y = as.factor(train_data$heatlhy_var),  # Assegura't que és un factor (per classificació)
+  importance = TRUE,
+  ntree = 20000,
+  nodesize = 3
+)
+
+
+
+
+saveRDS(rf1,"5_rf_coincident.rds")
+
+
+plot(rf1)
+
+summary(rf1        )
+```
+
+```{r}
+rf1 <- readRDS("data_scripts/8_rf_coincident.rds")
+
+```
+
+
+
+```{r echo=FALSE, fig.height=10, fig.width=8}
+
+
+
+imp <- varImpPlot(rf1)
+
+# this part just creates the data.frame for the plot part
+library(dplyr)
+imp <- as.data.frame(imp)
+imp$varnames <- rownames(imp) # row names to column
+rownames(imp) <- NULL  
+#imp$var_categ <- rep(1:2, 10.5) # random var category
+
+
+
+# generació variable omics
+imp$Tipus <- 'RNA'
+
+# Si varnames comença per 'cg', assignem 'METH' a la columna 'Tipus'
+imp$Tipus <- ifelse(grepl('^cg', imp$varnames), 'METH', imp$Tipus)
+
+# Si varnames comença per 'hs', assignem 'miRNA' a la columna 'Tipus'
+imp$Tipus <- ifelse(grepl('^hsa', imp$varnames), 'miRNA', imp$Tipus)
+
+table(imp$Tipus)
+# METH miRNA   RNA 
+#   35     5   238
+
+
+
+colnames(imp) <- c("MeanDecreaseAccuracy", "MeanDecreaseGini", "Element", "Omic")
+
+#sort:
+imp <- imp[order(imp[, "MeanDecreaseAccuracy"], decreasing = TRUE), ]
+
+summary(imp$MeanDecreaseAccuracy)
+
+
+imp_sel <- imp[imp$MeanDecreaseAccuracy >0	,]
+dim(imp_sel)# 235   4
+
+
+table(imp_sel$Omic)
+#  METH miRNA   RNA 
+#   22     4   230 
+
+
+
+
+imp_sel <- imp_sel[order(imp_sel$MeanDecreaseAccuracy, decreasing = T),]
+
+
+# PLOT
+ggplot(imp, aes(x=reorder(Element, MeanDecreaseAccuracy), y=MeanDecreaseAccuracy,  colour = Omic)) + 
+  geom_point(  size=4, alpha=0.6) +
+  geom_segment(aes(x=Element,xend=Element,y=0,yend=MeanDecreaseAccuracy)) +
+  #scale_color_discrete(name="Variable Group") +
+  ylab("MeanDecreaseAccuracy") +
+  xlab("Variable Name") +
+  scale_color_manual(values=c(miRNA_colour, meth_colour,  RNA_colour  ))+
+  coord_flip()+
+   theme_minimal()
+  
+
+
+
+```
+
+
+
+
+
+
+### c lolipop plot top25
+```{r}
+
+
+
+imp <- imp[order(imp$MeanDecreaseAccuracy, decreasing = T),]
+
+
+# PLOT
+png(paste0(results_dir,"8rf_imp_variables_sel_coinc.png"), res=300, width =  1500 , height = 1500 , units = "px" )
+
+ggplot(imp[c(1:25),], aes(x=reorder(Element, MeanDecreaseAccuracy), y=MeanDecreaseAccuracy,  colour = Omic)) + 
+  geom_point(size=4, alpha=0.6) +
+  geom_segment(aes(x=Element, xend=Element, y=0, yend=MeanDecreaseAccuracy)) +
+  # scale_color_discrete(name="Variable Group") +
+  # geom_hline(yintercept = 0, linetype = "longdash", size = 0.5) +
+  # geom_vline(xintercept = 0, linetype = "longdash", size = 0.5) +
+
+  ylab("MeanDecreaseAccuracy") +
+  xlab("Variable Name") +
+  scale_color_manual(values=c(RNA_colour ,miRNA_colour,  meth_colour)) +
+  coord_flip() +
+  theme_minimal() +
+  
+  theme(axis.text.x = element_text(size = 13),  # Font size for x-axis labels
+        axis.text.y = element_text(size = 10),  # Font size for y-axis labels
+        axis.title = element_text(size = 15),   # Font size for axis titles
+        plot.title = element_text(size = 20),   # Font size for plot title
+        legend.title = element_text(size = 15),
+        legend.text = element_text(size = 15),
+        panel.grid = element_blank(),
+        axis.line = element_line(color = "black", linewidth = 0.5) # Use `linewidth` instead of `size`
+  )
+ 
+dev.off()
+
+
+
+
+
+
+ 
+```
+
+
+
+
+```{r}
+
+
+
+imp_top25 <- imp[c(1:25),]
+
+library(tidyr)
+data_rf <- multiomics_data[colnames(multiomics_data) == "type" | colnames(multiomics_data) %in% imp_top25$Element ]
+
+# Ordenar segonstop 25
+
+data_rf <- data_rf[,c("type",imp_top25$Element )]
+
+
+
+ 
+ df_long <- data_rf %>%
+  pivot_longer(cols = -type, names_to = "Element", values_to = "expression_scaled")
+
+ 
+ df_long$Element <- factor(df_long$Element, levels = c("type",imp_top25$Element ))
+ 
+# Crear els boxplots amb ggplot2
+ png(paste0(results_dir,"8boxplot_top25_rf_results_coinc.png"), res=300, width =  2500 , height = 1500 , units = "px" )
+ggplot(df_long, aes(x = Element, y = expression_scaled, fill = type)) +
+  geom_boxplot() +
+  
+   scale_fill_manual(values=c(mucosa_colour ,NAT_colour, tumor_colour    ))+
+  theme_minimal() +
+  
+  labs(title = "TOP 25 RandomForest Results",
+       x = "Variable",
+       y = "Scaled expression") +
+  
+  theme(axis.text.x = element_text(angle = 45, hjust = 1, size = 13),
+        legend.position = "bottom",
+        axis.text.y = element_text(size = 10),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 20),   # Mida de lletra del títol del gràfic
+    legend.title = element_text(size = 15),
+        legend.text = element_text(size = 15),
+    axis.line = element_line(color = "black", size = 0.5),
+        )
+ dev.off()
+ 
+ 
+```
+
+```{r}
+
+########################################################## ELIMINAR?
+# comprovacio que tots els elements presenten diferencies entre els grups (mucosa / NAT  vs tumor)
+
+
+data_rf_al <- multiomics_data[colnames(multiomics_data) == "type" | colnames(multiomics_data) %in% imp$Element ]
+
+#comprovació variancia
+
+
+
+
+
+# Crear un dataframe per guardar els resultats
+resultats <- data.frame(Element = character(), P_value = numeric(), LogFC = numeric(), SE = numeric(), stringsAsFactors = FALSE)
+
+
+
+element <- c(colnames(data_rf_al[,c(-1)]))
+
+
+
+# Bucle 'for' per aplicar el test de Kruskal-Wallis a cada gen
+for (i in element) {
+  # Aplicar Kruskal-Wallis
+  kruskal_test_result <- kruskal.test(data_rf_al[[i]] ~ data_rf_al$type)
+  
+  # Extreure el valor p
+  p_value <- kruskal_test_result$p.value
+  
+  # Subset per cada espècie
+  data_i <- data_rf_al[, c("type", i)]
+  
+ # Separar les dades per condició
+  mucosa <- data_i[data_i$type == "Mucosa", i]
+  NAT <- data_i[data_i$type == "NAT", i]
+  tumor <- data_i[data_i$type == "Tumor", i]
+  
+  # Calcular el logFC
+  mean_NAT <- mean(NAT, na.rm = TRUE)
+  mean_tumor <- mean(tumor, na.rm = TRUE)
+  mean_mucosa <- mean(mucosa, na.rm = TRUE)
+  
+  logFC_T <- log2(mean_mucosa + 10) - log2(mean_tumor + 10) 
+  logFC_NAT <- log2(mean_mucosa + 10) - log2(mean_NAT + 10) 
+  
+  
+  
+  # Calcular la SE
+   n_NAT <- length(NAT[!is.na(NAT)])
+  n_mucosa <- length(mucosa[!is.na(mucosa)])
+  n_tumor <- length(tumor[!is.na(tumor)])
+  
+    var_NAT <- var(NAT, na.rm = TRUE) / n_NAT
+  var_mucosa <- var(mucosa, na.rm = TRUE) / n_mucosa
+  var_tumor <- var(tumor, na.rm = TRUE) / n_tumor
+  
+  SE_T <- sqrt(var_mucosa + var_tumor)
+  SE_NAT <- sqrt(var_mucosa + var_NAT)
+  
+  # Guardar els resultats
+  resultats <- rbind(resultats, data.frame(Element = i, P_value = p_value,  LogFC_T = logFC_T, SE_T = SE_T, LogFC_NAT = logFC_NAT, SE_NAT = SE_NAT ))
+  
+  
+}
+
+
+
+
+# algun p value no significatiu?
+
+resultats[resultats$P_value > 0.05,] # cap ok
+# nomes elements positius
+
+
+
+
+resultats$group_T[resultats$LogFC_T > 0] <- "Enriched"
+resultats$group_T[resultats$LogFC_T < 0] <- "Depleted"
+
+resultats$group_NAT[resultats$LogFC_NAT > 0] <- "Enriched"
+resultats$group_NAT[resultats$LogFC_NAT < 0] <- "Depleted"
+
+
+resultats <- resultats[order(resultats$P_value), ]
+resultats
+
+
+
+
+# unio df resultats importancia RF + p.value kruskal-wallis
+
+final_result_rf <- merge(imp, resultats, by = "Element")
+
+library(writexl)
+ # write.table(final_result_rf,  file = paste0(results_dir,"5resultats_rf_table_N.txt"), row.names = F, col.names = T)
+ 
+ final_result_rf
+ 
+ 
+ table(final_result_rf$Omic, final_result_rf$group_NAT)
+ table(final_result_rf$Omic)
+
+
+```
+
+
+
+### d correlation study
+```{r}
+#COLOUR
+library(corrplot)
+paletteFunc <- colorRampPalette(c("indianred3", "white","steelblue4"));
+palette     <- paletteFunc(8);
+
+
+```
+
+
+
+```{r, fig.height= 20, fig.width= 20}
+#Pearson
+
+imp_sel_top <- imp#[c(1:50),]
+
+imp_sel_top <- c("type", imp_sel_top$Element)
+
+
+
+df_sel <- test[colnames(test) %in% imp_sel_top]
+
+correlation_matrix <- cor(df_sel[,c(-1)])
+
+high_correlation_pairs <- which(correlation_matrix > 0.8 & correlation_matrix < 1, arr.ind = TRUE)
+length(high_correlation_pairs)
+
+#corrplot(correlation_matrix, tl.col = "black", order = "hclust", hclust.method = "average", addrect = 4, tl.cex = 0.7, )
+
+
+
+corrplot(correlation_matrix, type = "upper", order = "hclust", addCoef.col = 'black',
+         tl.col = "black", 
+         tl.srt = 45, 
+         number.cex = 0.1, #Mida lletra coficient
+         tl.cex = 0.7, #Mide lletra lateral,
+         cex.sub = 0.7,
+         col = palette
+         )
+
+
+
+
+# les variables estan altament correlacionades amb la variable CASE - CONTROL
+```
+
+
+
+## 3.2_predicció test - evaluation
+
+```{r echo=FALSE}
+
+
+pred <- predict(rf1, test_x,type = "prob")[, 1]# prov que sigui CASE
+df_pred <- as.data.frame(pred)
+
+
+```
+
+
+```{r}
+library(ggplot2)
+
+
+## DADES TRAIN
+x_test_prova <- as.data.frame(test)
+
+
+x_test_prova$pred <- df_pred$pred
+
+# afegir grup: type
+x_test_prova
+
+
+multiomics_data_sel <- multiomics_data[, 1:5]
+merged <- merge(x_test_prova, multiomics_data_sel, by = "row.names", all.x = TRUE)
+
+
+
+table(x_test_prova$type)
+# Mucosa    NAT  Tumor 
+#       12     22     23 
+
+
+# Estudi resultats predicció
+# ttest2<-t.test(x_test_prova$pred ~ x_test_prova$type)
+# tpval2<- t.test(x_test_prova$pred ~ x_test_prova$type)$p.value
+# tpval2  #1.380883e-10
+
+
+anova_res <- aov(pred ~ type, data = x_test_prova)
+p_value <- summary(anova_res)[[1]][["Pr(>F)"]][1]  # Extreure el p-value
+p_value
+# 2.318587e-34
+
+
+
+
+ggplot(x_test_prova, aes(x= pred, color= type, fill= type)) +
+geom_histogram(aes(y=..density..), position="identity", alpha=0.3)+
+geom_density(lwd = 0.8,alpha=0.2)+
+#geom_vline(data=test_data_prova, aes(xintercept=grp.mean, color=CRC_bin),            linetype="dashed")+
+  scale_fill_manual(values = c(mucosa_colour , NAT_colour, tumor_colour)) +
+  scale_color_manual(values = c(mucosa_colour , NAT_colour, tumor_colour))+
+   labs(    caption = paste0("t-test pval=",p_value))+
+   theme_classic()
+
+
+
+######################################
+
+
+ggplot(x_test_prova, aes(x=pred, color=type)) +
+  geom_density()+
+  scale_fill_manual(values = c(mucosa_colour , NAT_colour, tumor_colour)) +
+  scale_color_manual(values = c(mucosa_colour , NAT_colour, tumor_colour ))+
+   #labs(    caption = paste0("t-test pval=",tpval2))+
+   theme_classic()+
+
+theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 20),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),         # Elimina el títol de la llegenda
+        legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+```
+
+
+## a confusion matrix
+
+
+
+```{r echo=FALSE}
+#Confusion matrix
+
+# Creacio variable pred binaria - thereshold
+y_pred_bin<- as.numeric(df_pred$pred)
+
+# HM - >0.40
+# NAT >= 0.01 - <0.04
+# T <0.01
+
+#all values lower than cutoff value 0.7 will be classified as 0 (present in this case)
+
+
+# th<-0.5
+# 
+# y_pred_sam <- ifelse(y_pred_bin < th, 0, 1) 
+# y_pred_sam <-  as.numeric(y_pred_bin)
+
+y_pred_sam <- ifelse(y_pred_bin > 0.40, "Mucosa",
+                 ifelse(y_pred_bin >= 0.01 & y_pred_bin < 0.4, "NAT", "Tumor"))
+ 
+
+# other = NAT + Tumor == 0. Normal Mucosa = 1
+# x_test_prova$type <- ifelse(x_test_prova$type == "Other", 0, 1) 
+# x_test_prova$type <-  as.numeric(x_test_prova$type)
+
+
+## OPCIO 2
+cm2 <- table(predicted=y_pred_sam, true=x_test_prova$type)
+cm2
+
+#PLOT
+
+y_conf_mat <- confusion_matrix(targets = x_test_prova$type, predictions = y_pred_sam)
+y_conf_mat 
+
+png(paste0(results_dir,"8rf_confusion_matrix_coincident.png"), res=300, width =  1500 , height = 1000 , units = "px" )
+plot_confusion_matrix(y_conf_mat,  palette = list("low"="#e3c3c3", "high"="#a36464"))+
+  theme(axis.text.x = element_text(size = 18),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 18),
+        axis.title = element_text(size = 18),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 20),   # Mida de lletra del títol del gràfic
+    legend.title = element_text(size = 18),
+        legend.text = element_text(size = 18)) 
+dev.off()
+
+
+
+```
+
+
+## b accuracy
+
+
+
+
+```{r echo=FALSE}
+
+
+                     
+#accuracy = (TP + TN) / (TP + TN + FP + FN)
+accuracy2 <- sum(diag(cm2))/sum(cm2)
+
+#sensitivity = TP / (TP + FN)
+sensitivity2 <-  cm2[2, 2] / sum(cm2[, 2]) 
+
+
+#specificity = TN / (TN + FP)
+specificity2 <- cm2[1, 1] / sum(cm2[, 1])
+
+
+
+cat("Sensitivity:", sensitivity2, "\n")
+cat("Specificity:", specificity2, "\n")
+cat("Accuracy:", accuracy2, "\n")
+
+
+```
+
+Sensitivity: 0.6818182 
+Specificity: 1 
+Accuracy: 0.7192982 
+
+```{r}
+# ROC CURVE
+
+# calucl pROC
+pROC::auc(x_test_prova$type , x_test_prova$pred)
+#Area under the curve: 1
+
+pROC::ci.auc(x_test_prova$type, x_test_prova$pred)
+# 95% CI: 1-1 (DeLong)
+
+```
+
+
+
+
+
+## c avaluació all - plot
+
+```{r}
+# ROC curve per a les tres variables
+
+
+library(pROC)
+
+# Comparació 1: Mucosa vs NAT
+df1 <- x_test_prova[x_test_prova$type %in% c("Mucosa", "NAT"), ]
+df1$type <- factor(df1$type, levels = c("Mucosa", "NAT"))
+response_case1 <- ifelse(df1$type == "Mucosa", 1, 0)
+ver1 <-verification::roc.area(as.numeric(response_case1), df1$pred) #  1.030608e-10
+pval <- ver1$p.value #1.027151e-06
+roc1 <- roc(df1$type, df1$pred)
+auc_case1<- auc(roc1) 
+
+ci_case1 <- ci.auc(auc_case1)
+ci_l_case1 <- round(ci_case1[1], 2)
+ci_u_case1 <- round(ci_case1[3], 2)
+
+legend_text_case1 <- paste0("AUC: ", round(auc_case1, 2)," 95% CI ","(", ci_l_case1, " - ", ci_u_case1, ")")
+#"AUC: 1 95% CI (1 - 1)"
+
+
+
+
+# Comparació 2: NAT vs Tumor
+df2 <- x_test_prova[x_test_prova$type %in% c("NAT", "Tumor"), ]
+df2$type <- factor(df2$type, levels = c("NAT", "Tumor"))
+response_case2 <- ifelse(df2$type == "NAT", 1, 0)
+ver2 <-verification::roc.area(as.numeric(response_case2), df2$pred) #  1.030608e-10
+pval2 <- ver2$p.value #0.008677513
+roc2 <- roc(df2$type, df2$pred)
+auc_case2<- auc(roc2) 
+
+ci_case2 <- ci.auc(auc_case2)
+ci_l_case2 <- round(ci_case2[1], 2)
+ci_u_case2 <- round(ci_case2[3], 2)
+
+legend_text_case2 <- paste0("AUC: ", round(auc_case2, 2)," 95% CI ","(", ci_l_case2, " - ", ci_u_case2, ")")
+#"AUC: 0.71 95% CI (0.55 - 0.86)"
+
+
+
+# Comparació 3: Mucosa vs Tumor
+df3 <- x_test_prova[x_test_prova$type %in% c("Mucosa", "Tumor"), ]
+df3$type <- factor(df3$type, levels = c("Mucosa", "Tumor"))
+response_case3 <- ifelse(df3$type == "Mucosa", 1, 0)
+ver3 <-verification::roc.area(as.numeric(response_case3), df3$pred) #  1.030608e-10
+pval3 <- ver3$p.value #8.177558e-07
+roc3 <- roc(df3$type, df3$pred)
+auc_case3<- auc(roc3) 
+
+ci_case3 <- ci.auc(auc_case3)
+ci_l_case3 <- round(ci_case3[1], 2)
+ci_u_case3 <- round(ci_case3[3], 2)
+
+legend_text_case3 <- paste0("AUC: ", round(auc_case3, 2)," 95% CI ","(", ci_l_case3, " - ", ci_u_case3, ")")
+#"AUC: 0.71 95% CI (0.55 - 0.86)"
+
+
+
+
+
+# Comparació d'AUC entre dos grups i obtenció de p-value
+p_val1 <- roc.test(roc1, roc2)$p.value  # Mucosa vs NAT vs NAT vs Tumor
+p_val2 <- roc.test(roc1, roc3)$p.value  # Mucosa vs NAT vs Mucosa vs Tumor
+p_val3 <- roc.test(roc2, roc3)$p.value  # NAT vs Tumor vs Mucosa vs Tumor
+
+# Imprimir p-values
+print(paste("P-value (Mucosa vs NAT vs NAT vs Tumor):", p_val1))
+print(paste("P-value (Mucosa vs NAT vs Mucosa vs Tumor):", p_val2))
+print(paste("P-value (NAT vs Tumor vs Mucosa vs Tumor):", p_val3))
+
+
+
+
+# Plotejar la primera corba ROC
+plot.roc(roc1, col=mucosa_colour, lwd=2, main="ROC Curves", legacy.axes=TRUE)
+
+# Afegir les altres corbes ROC al mateix gràfic
+plot.roc(roc2, col=tumor_colour, lwd=2, add=TRUE)
+plot.roc(roc3, col=NAT_colour, lwd=2, add=TRUE)
+
+
+
+# Llegenda per identificar cada corba
+legend("bottomright", legend=c("Mucosa vs NAT", "NAT vs Tumor", "Mucosa vs Tumor"), 
+       col=c(mucosa_colour, tumor_colour, NAT_colour), lwd=2)
+
+
+res1
+
+roc_df
+
+# Convertir les dades en dataframes
+roc1_df <- data.frame(
+  prediction = df1$pred,
+  labels = response_case1,
+  id = "HM vs NAT"
+)
+
+roc2_df <- data.frame(
+  prediction = df2$pred,
+  labels = response_case2,
+  id = "NAT vs Tumor"
+)
+
+
+roc3_df <- data.frame(
+  prediction = df3$pred,
+  labels = response_case3,
+  id = "HM vs Tumor"
+)
+
+roc_df <- rbind(roc1_df, roc2_df, roc3_df)
+
+
+
+
+library(plotROC)
+
+
+
+
+png(paste0(results_dir,"8ROC_test_rf_coincident.png"), res=300, width =  1500 , height = 1000 , units = "px" )
+ggplot(roc_df, aes(m = prediction, d = labels, color = id)) + 
+  geom_roc(labels = TRUE, pointsize  = 0, n.cuts = 0)+
+   scale_color_manual(breaks = c("HM vs NAT", "NAT vs Tumor", "HM vs Tumor"),
+                        values=c(NAT_colour, tumor_colour ,mucosa_colour   ))+
+   #ggtitle("ROC comparative")+
+  
+  ylab("True Positive Rate (Sensitivity)")+ 
+  xlab("False Positive Rate (1-Specificity)")+ 
+geom_segment(aes(x = 0, xend = 1, y = 0, yend = 1), color = "black",  lwd = 0.1)+
+  
+  annotate("text", x = 0.65, y = 0.25, label = paste0("HM vs NAT - AUC: ", round(auc_case1, 2), " ; pvalue: ", format(pval, scientific = TRUE, digits = 3) ), size=5)+
+  
+  annotate("text", x = 0.65, y = 0.17, label = paste0("NAT vs Tumor - AUC: ", round(auc_case2, 2), " ; pvalue: ", format(pva2, scientific = TRUE, digits = 3) ), size=5)+
+  
+  annotate("text", x = 0.65, y = 0.09, label = paste0("HM vs Tumor AUC: ", round(auc_case3, 2), " ; pvalue: ", format(pva3, scientific = TRUE, digits = 3) ), size=5)+
+  
+  
+  #labs(color = "Model AUC (95CI)") + 
+    theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 20),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),         # Elimina el títol de la llegenda
+        legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+
+dev.off()
+ 
+
+
+```

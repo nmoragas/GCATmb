@@ -1,0 +1,356 @@
+---
+title: "1_metadata_preparation"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+
+```{r}
+# library
+library(dplyr)
+library(openxlsx)
+```
+
+
+# A) basline
+```{r}
+dir_data <- "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/out/"
+
+metadata <- readRDS("metadata_SCD_2024_ps.rds")
+metadata
+```
+
+```{r}
+
+ metadata_bl <- readRDS("metadata_bl_2014_2017.rds")
+metadata_bl
+
+
+```
+
+
+
+
+```{r}
+# load data
+saveRDS(metadata_SCD_2024,"metadata_SCD_2024_estudi_NA.rds")
+saveRDS(merged_data,"metadata_bl_2014_2017_estudi_NA.rds")
+merged_data
+```
+
+
+
+# B) follow-up
+        
+
+
+```{r}
+metadata_fw <- readRDS("metadata_fw_2018.rds")
+metadata_fw
+```
+
+
+# C) calcular NA
+
+```{r}
+table(merged_data$Studies)
+# BASLINE
+
+metadata_bl <- merged_data
+
+# Comptar NAs i calcular percentatge per columna
+na_stats_bl <- data.frame(
+  variable     = names(metadata_bl),
+  n_missing    = sapply(metadata_bl, function(x) sum(is.na(x))),
+  pct_missing  = sapply(metadata_bl, function(x) mean(is.na(x)) * 100)
+)
+
+# Ordenar (opcional)
+na_stats_bl <- na_stats_bl[order(-na_stats_bl$pct_missing), ]
+
+# Mostrar resultats
+print(na_stats_bl)
+
+
+na_stats_bl$questionari <- "basline"
+
+
+```
+
+```{r}
+
+# FOLLOWUP
+
+# Comptar NAs i calcular percentatge per columna
+na_stats_fw <- data.frame(
+  variable     = names(metadata_fw),
+  n_missing    = sapply(metadata_fw, function(x) sum(is.na(x))),
+  pct_missing  = sapply(metadata_fw, function(x) mean(is.na(x)) * 100)
+)
+
+# Ordenar (opcional)
+na_stats_fw <- na_stats_fw[order(-na_stats_fw$pct_missing), ]
+
+# Mostrar resultats
+print(na_stats_fw)
+
+na_stats_fw$questionari <- "follow_up"
+
+
+```
+
+
+```{r}
+# merge
+
+na_stats <- rbind(na_stats_bl, na_stats_fw)
+
+write.xlsx(na_stats,"taula_NA_bl_fw2.xlsx")
+
+```
+
+
+```{r}
+
+
+
+# variables que es mantenen bl:
+      # [1] "entity_id"            no canvia          
+      # [2] "id_icobiobanc"        no canvia                     
+      # [3] "Sex"                  no canvia                  
+      # [4] "Age"           -> actualitzat presa femta 2024                 
+      # [5] "AgeGroup"        -> actualitzat presa femta 2024                
+      # [6] "BMI"  (grup)              sense actualitzacio            
+      # [7]  "Studies"           sense actualitzacio              
+      # [8] "Annual_income"      sense actualitzacio             
+      # [9] "Exposome_urbanization"    -> actualitzat presa femta 2024          
+      # [10] "Locality"                ns - a borrar
+      # [11] "Postal_code"             ns - a borrar      
+      # [12] "Nom.comarca"              ns - a borrar    
+      # [13] "Province"              ns - a borrar
+      # [16]  "Ethnicity"            no canvia  
+      # [18] "bmi" (numeric)          sense actualitzacio
+      # [19] "Obesity"                a borrar
+      # [33] "Age_st_menopause"       sense actualitzacio
+
+
+
+# 
+
+# [14]  "adenoma_polyp"           [75]  "adenoma_polyp_fw"                       
+# [15] "cancer"                   [95] "cancer_fw" 
+# [17] "Mediterranean_diet"     - [64] "predimed_cat_fw" 
+# [20] "Diabetes"                - [65] "Diabetes_fw"       
+# [21] "HTA"                       [66]  "HTA_fw"       
+# [22] "Hypercholesterolemia"     [67]  "Hypercholesterolemia_fw"         
+# [23] "Stroke"                   [68] "Stroke_fw"      
+# [24] "Heart_attack"             [69] "Heart_attack_fw"         
+# [25] "Angina"                   [70] "Angina_fw"       
+# [26] "Cardiobascular_disease"   [71] "Cardiobascular_disease_fw"   
+# [27] "Helicobacter"             [72]    "Helicobacter_fw"                
+# [28] "Chron"                    [73]     "Chron_fw" 
+# [29] "Colitis"                  [74] "Colitis_fw"                                 
+# [30] "Digestive_disease"        [77] "Digestive_disease_fw"       
+# [31] "CRC"                      [76] "CRC_fw"    
+# [32] "Age_st_menarche"            sense actualitzacio  
+
+# [33] "Age_st_menopause"         [78]   "Age_st_menopause_fw"               
+# [34] "Mammography"              [79]    "Mammography_fw"   
+# [35] "normal_breast"            [80] "normal_breast_fw"       
+# [36] "Fibroadenoma"             [81]      "Fibroadenoma_fw"                     
+# [37] "Breast_cyst"              [82]      "Breast_cyst_fw"  
+# [38] "Breast_other"                  
+# [39] "BC"                        no nous casos                                 
+# [40] "Breast_disease"            [83]  "Breast_disease_fw"  
+# [41] "Oral_contraceptive"        [84]     "Oral_contraceptive_fw" 
+# [42] "Hormone_replacement_therapy" [85] "Hormone_replacement_therapy_fw" 
+# [43] "PC"                         [86] "PC_fw"       
+# [44] "Psoriasis"                  [87] "Psoriasis_fw"                          
+# [45] "Arthritis"                  [88] "Arthritis_fw"              
+# [46] "Autoimmune_diseases"        [89]  "Autoimmune_diseases_fw"     
+# [47] "Respiratory_diseases"       [93]   "Respiratory_diseases_fw" 
+# [48] "Rinitis"                    [90]      "Rinitis_fw" 
+# [49] "EPOC"                       [91]   "EPOC_fw"
+# [50] "Asma"                       [92]   "Asma_fw"
+
+# [51] "AINES_bl"                       sense actualitzacio
+# [52] "AINES_bl_frq"                  sense actualitzacio 
+# [53] "AINES_bl_pa"                   sense actualitzacio 
+# [54] "Med_bl_frq"                     sense actualitzacio
+# [55] "Med_bl"                        sense actualitzacio 
+# [56] "Med_bl_pa"                     sense actualitzacio 
+
+# [57] "smoking_habit_bl"           [95] "smoking_habit_fw"                
+# [58] "smoking_time_bl"            [96] "smoking_time_fw"                
+# [59] "smoking_cesation_time_bl"   [97]    "smoking_cesation_time_fw"      
+# [60] "smoking_packs_year_bl"      [98]    "smoking_packs_year_fw"  
+
+# [61] "alcohol_epic_habit_bl"          sense actualitzacio 
+
+# [62] "phyA_mets_week_bl"          [99] "phyA_mets_week_fw" 
+```
+
+# D taula basline
+
+```{r}
+
+
+metadata_SCD_2024 <- metadata_bl
+
+summary(as.numeric(metadata_SCD_2024$Age_st_menopause))
+
+
+# 1. Converteix-ho tot a character (o només les columnes factor):
+metadata_SCD_2024[] <- lapply(metadata_SCD_2024, function(col) {
+  if (is.factor(col)) as.character(col) else col
+})
+
+# 2. Reemplaça tots els NA per la cadena "NA"
+metadata_SCD_2024[is.na(metadata_SCD_2024)] <- "NA"
+
+# 3. (Opcional) Torna les columnes originals que eren factors a factor,
+#    ara amb el nou nivell "NA" inclòs:
+metadata_SCD_2024[] <- lapply(metadata_SCD_2024, function(col) {
+  if (is.character(col)) factor(col) else col
+})
+
+metadata_SCD_2024[is.na(metadata_SCD_2024)] <- "NA"
+```
+
+
+```{r}
+# age
+summary(as.numeric(metadata_SCD_2024$Age_st_menarche))
+
+
+n <- nrow(metadata_SCD_2024)
+
+
+```
+
+
+
+```{r}
+
+
+metadata_SCD_2024$entity_id <- NULL
+rownames(metadata_SCD_2024) <-  metadata_SCD_2024$id_icobiobanc 
+metadata_SCD_2024$id_icobiobanc <- NULL
+metadata_SCD_2024$BMI <- NULL
+metadata_SCD_2024$Postal_code <- NULL
+
+metadata_SCD_2024$Diabetes
+
+
+library(dplyr)
+library(tidyr)
+
+resum_categories <- metadata_SCD_2024 %>%
+  # 1) Totes les columnes a character
+  mutate(across(everything(), as.character)) %>%
+  # 2) Ara pivotem amb total seguretat
+  pivot_longer(
+    cols      = everything(),
+    names_to  = "variable",
+    values_to = "categoria"
+  ) %>%
+  filter(!is.na(categoria)) %>%
+  group_by(variable, categoria) %>%
+  summarise(
+    num = n(),
+    pct = 100 * n() / nrow(metadata_SCD_2024),
+    .groups = "drop"
+  ) %>%
+  arrange(variable, desc(num))
+
+resum_categories
+
+write.xlsx(resum_categories, "resum_categories_NA_basline.xlsx")
+
+```
+
+
+
+# F taula follow-up
+
+```{r}
+
+
+metadata_SCD_2024_fw <- metadata_fw
+
+summary(as.numeric(metadata_SCD_2024_fw$menar))
+
+
+# 1. Converteix-ho tot a character (o només les columnes factor):
+metadata_SCD_2024_fw[] <- lapply(metadata_SCD_2024_fw, function(col) {
+  if (is.factor(col)) as.character(col) else col
+})
+
+# 2. Reemplaça tots els NA per la cadena "NA"
+metadata_SCD_2024_fw[is.na(metadata_SCD_2024_fw)] <- "NA"
+
+# 3. (Opcional) Torna les columnes originals que eren factors a factor,
+#    ara amb el nou nivell "NA" inclòs:
+metadata_SCD_2024_fw[] <- lapply(metadata_SCD_2024_fw, function(col) {
+  if (is.character(col)) factor(col) else col
+})
+
+metadata_SCD_2024_fw[is.na(metadata_SCD_2024_fw)] <- "NA"
+```
+
+
+```{r}
+# age
+summary(as.numeric(metadata_SCD_2024_fw$Age_st_menarche))
+
+
+n <- nrow(metadata_SCD_2024_fw)
+
+
+```
+
+
+
+```{r}
+
+
+metadata_SCD_2024_fw$entity_id <- NULL
+rownames(metadata_SCD_2024_fw) <-  metadata_SCD_2024_fw$id_icobiobanc 
+metadata_SCD_2024_fw$id_icobiobanc <- NULL
+metadata_SCD_2024_fw$BMI <- NULL
+metadata_SCD_2024_fw$Postal_code <- NULL
+
+metadata_SCD_2024_fw$Diabetes
+
+
+library(dplyr)
+library(tidyr)
+
+resum_categories <- metadata_SCD_2024_fw %>%
+  # 1) Totes les columnes a character
+  mutate(across(everything(), as.character)) %>%
+  # 2) Ara pivotem amb total seguretat
+  pivot_longer(
+    cols      = everything(),
+    names_to  = "variable",
+    values_to = "categoria"
+  ) %>%
+  filter(!is.na(categoria)) %>%
+  group_by(variable, categoria) %>%
+  summarise(
+    num = n(),
+    pct = 100 * n() / nrow(metadata_SCD_2024_fw),
+    .groups = "drop"
+  ) %>%
+  arrange(variable, desc(num))
+
+resum_categories
+
+write.xlsx(resum_categories, "resum_categories_NA_fw.xlsx")
+
+```

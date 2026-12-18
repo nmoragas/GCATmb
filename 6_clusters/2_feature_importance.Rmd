@@ -1,0 +1,3389 @@
+---
+title: "1_clusters"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+R studi -> ondemand
+
+*OBJECTIUS*
+
+- A Taula 2 comparativa variables segons cluster - per determinar que es healthy i que no
+- B Forest plot visualizing independent risk factors associated with an unhealthy microbiome cluster 
+- C Quines funcions mcicrobianes segons cluster s'associen amb les variables asociades a cadascun dels estils de vida
+
+
+
+```{r include=FALSE}
+
+
+library(vegan)
+library(cluster)
+library(factoextra)
+library(scales)
+library(tibble)
+library(phyloseq)
+
+```
+
+
+
+```{r}
+
+
+ setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/6_clusters")
+
+# colours
+
+colour <- c("#a39dbf","#D9AD29FF","salmon3"  )
+
+
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+colour <- c( "lightgrey", "#a39dbf") 
+
+
+
+colors <- c(  "#a39dbf", "#D9AD29FF","salmon3" ,"lightgrey", "darkseagreen", "#E37E00FF" )
+
+```
+
+
+
+*################################*
+# 0 Càrrega de les dades  
+*################################*
+
+```{r}
+
+# METADATA
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC_net.rds")
+
+data_sample <- data.frame(sample_data(phylo))
+
+cluster_sample <- readRDS("data_sample_cluster.rds")
+
+# DADES MICROBIOMA TRANSFORMADES
+
+# dades clr transformades
+clr_species<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/clr_species_BEC.rds")
+
+
+
+```
+
+
+
+## 0.1 Healthy score 
+
+
+Veure 0/hydra/ubs/shared/projects/microbiome/GCATmb/5_healthy_mb/
+	
+```{r}
+
+
+heatlhy_score <- readRDS("../5_healthy_mb/heatlhy_score.rds")
+
+
+
+cluster_sample
+
+table(identical(rownames(cluster_sample), rownames(heatlhy_score)))
+
+
+cluster_sample$unheatlhy_score <- heatlhy_score$unheatlhy_score
+```
+
+## 0.2 GMHI score 
+
+
+
+```{r}
+
+
+GMHI_score <- readRDS( "GMHI_score_inGCAT.rds")
+
+
+table(identical(rownames(cluster_sample), rownames(GMHI_score)))
+
+
+cluster_sample$GMHI_score <- GMHI_score$GMHI
+
+
+```
+
+
+
+## 0.3 Dieta
+
+
+Es carregen les dades de dieta (variables separades). Objectiu: estudiar relació amb els clusters.
+Supplementary data.
+
+
+```{r}
+library(readr)
+metadata_feces <- read_csv("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/data/GCATMbEnquesta-FecalenqseqNM_DATA_2025-07-25.csv")
+
+
+
+```
+
+
+## 0.4 Chalson score 
+
+```{r}
+
+chalson_score <- readRDS("../5_healthy_mb/cci_results.rds")
+
+table(identical(rownames(cluster_sample), rownames(chalson_score)))
+
+cluster_sample$chalson_score <- chalson_score$SCORE_FINAL
+
+
+
+```
+
+
+
+
+
+*################################*
+# 1 Taula 2 - Determinacio perfil sa /unhealthy 
+*################################*
+
+SCORIFICACIÓ: 
+
+1 - taula 2 comparativa variables - clusters
+2 - Tornar a calcular el "healthy score" + GMHI
+
+
+
+comparativa variables segons cluster - per determinar que es healthy i que no
+
+Crear una taula que compari variables (edat, sexe, etc.) entre 3 clústers (Cluster 1, Cluster 2, Cluster 3) dins de la mateixa base de dades.
+
+Objectiu: veure si algun dels clusters esta mes relacionat amb healthy / unhealthy
+
+Comparison of lifestyle, socioeconomic factors, and medication use between individuals assigned to different microbiome clusters.
+
+
+## 1.1 taula 2 comparativa variables - clusters
+
+
+	
+```{r}
+
+
+
+# Paquets necessaris
+library(dplyr)
+library(gtsummary)
+library(gt)
+
+# Afegir
+
+data_sample_sel <- cluster_sample[,c("Sex", "Age","Cluster_aju","bmi","Studies",    "Exposome_urbanization",  "Ethnicity","Cardiobascular_disease_rv24" , "Digestive_disease_rv24" , "Diabetes_rv24" , "Autoimmune_diseases_rv24" ,"Respiratory_diseases_rv24",  "cancer_rv24","HTA_rv24","Hypercholesterolemia_rv24",  "phyA_mets_week_rv",  "Sedentarisme_laborable_tiempo_fw" , "diet_score_weighted", "Alcohol_consumption" , "smoking_habit_rv", "Breast_disease_rv24",  "antibiotics" , "last_week_prebiotic", "last_week_probiotic", "med_category","unheatlhy_score", "GMHI_score", "chalson_score")]
+
+```
+
+```{r}
+# modif variables:
+
+# BMI-
+table(data_sample_sel$bmi)
+
+
+# Ethniciti---------------------------------------------
+
+table(data_sample_sel$Ethnicity)
+
+
+
+```
+
+
+```{r}
+
+
+data_sample_sel <- data_sample_sel %>%
+  mutate(
+    bmi = as.factor(bmi),
+    Alcohol_consumption = as.factor(Alcohol_consumption),
+    Autoimmune_diseases_rv24 = as.factor(Autoimmune_diseases_rv24),
+    Respiratory_diseases_rv24 = as.factor(Respiratory_diseases_rv24),
+    cancer_rv24 = as.factor(cancer_rv24),
+    Breast_disease_rv24 = as.factor(Breast_disease_rv24),
+    smoking_habit_rv = as.factor(smoking_habit_rv)  # opcional si cal revisar valors
+  )
+
+data_sample_sel <- data_sample_sel %>%
+  mutate(
+    Age = as.numeric(Age),
+    Sedentarisme_laborable_tiempo_fw = as.numeric(Sedentarisme_laborable_tiempo_fw),
+    diet_score_weighted = as.numeric(diet_score_weighted),
+    phyA_mets_week_rv = as.numeric(phyA_mets_week_rv)
+  )
+
+# comprovació:
+sapply(data_sample_sel[, c("Age", "Sedentarisme_laborable_tiempo_fw", "diet_score_weighted", "phyA_mets_week_rv")], class)
+
+
+# gtsummary::tbl_summary() i add_p() aplica automàticament el test estadístic adequat per a cada variabl
+# Crear taula resum
+
+library(cardx)
+library(gtsummary)
+taula <- data_sample_sel %>%
+  tbl_summary(
+    by = Cluster_aju,
+    statistic = list(
+      all_continuous() ~ "{mean} ± {sd}",
+      all_categorical() ~ "{n} ({p}%)"
+    ),
+    missing = "no"
+  ) %>%
+  add_p(test = list(
+    all_continuous() ~ "kruskal.test",
+    all_categorical() ~ "chisq.test"
+  )) %>%
+  add_q(method = "fdr") %>% 
+  modify_spanning_header(
+    c("stat_1", "stat_2", "stat_3", "p.value") ~ "**Comparació entre clústers**"
+  ) %>%
+  bold_labels()
+
+
+taula
+
+
+
+
+as.data.frame(taula)
+```
+
+```{r}
+# guardar taula:
+#install.packages("writexl")  # Només cal fer-ho un cop
+df_export <- as_tibble(taula)
+writexl::write_xlsx(df_export, "figures/2_taula_cluster_variables_selecció_qval.xlsx")
+
+
+
+```
+
+```{r}
+# comprovacions:
+Cardiobascular_disease_rv24
+table(cluster_sample$Respiratory_diseases_rv24)
+```
+
+## 1.2 Plot TAULA 2
+
+
+```{r}
+# ============================================================
+# PLOT PREVALENÇA (%) TAULA 2 PER CLUSTERS — STACKED BARS
+# Dataframe: data_sample_sel
+# ============================================================
+
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+library(purrr)
+library(patchwork)
+library(scales)
+```
+
+
+```{r}
+# ============================================================
+# 0. PREPARACIÓ DEL DATAFRAME
+# ============================================================
+
+df <- data_sample_sel %>%
+  mutate(
+    Cluster_aju = factor(Cluster_aju,
+                         levels = c("High\ndiversity",
+                                    "Intermediate\ndiversity",
+                                    "Low\ndiversity")),
+    bmi = factor(bmi,
+                 levels = c("Normal / Underweight", "Overweight", "Obese")),
+    Studies = factor(Studies,
+                     levels = c("Without / Primary studies",
+                                "Secondary / Professional studies",
+                                "University studies")),
+    smoking_habit_rv = factor(smoking_habit_rv,
+                              levels = c("non smoker", "ex-smoker", "smoker")),
+    Alcohol_consumption = factor(Alcohol_consumption,
+                                 levels = c("never or < 1/month", "Former", "Current")),
+    med_category = factor(med_category,
+                          levels = c("No medication",
+                                     "Non-antibiotic medication",
+                                     "Antibiotics")),
+    Exposome_urbanization = factor(Exposome_urbanization,
+                                   levels = c("Rural_areas",
+                                              "Semidense_area",
+                                              "Cities")),
+    Ethnicity = factor(Ethnicity,
+                       levels = c("White/Caucasian", "Hispanic/Latin", "Other")),
+    Cardiobascular_disease_rv24 = factor(Cardiobascular_disease_rv24,
+                                         levels = c("No", "Yes"))
+  )
+
+# Etiquetes netes per als clusters (treure \n)
+cluster_labels <- c(
+  "High\ndiversity"         = "High diversity",
+  "Low\ndiversity"          = "Low diversity",
+  "Intermediate\ndiversity" = "Intermediate diversity"
+)
+```
+
+
+```{r}
+# ============================================================
+# 1. VARIABLES CATEGÒRIQUES — STACKED BAR CHART
+# ============================================================
+
+cat_vars <- c(
+  "Sex"                         = "Sex",
+  "bmi"                         = "BMI *",
+  "Studies"                     = "Studies *",
+  "Exposome_urbanization"       = "Urbanization",
+  "Ethnicity"                   = "Ethnicity",
+  "Alcohol_consumption"         = "Alcohol consumption",
+  "smoking_habit_rv"            = "Smoking habit *",
+  "med_category"                = "Medication *",
+  "Cardiobascular_disease_rv24" = "Cardiovascular disease",
+  "Digestive_disease_rv24"      = "Digestive disease *",
+  "Diabetes_rv24"               = "Diabetes",
+  "Autoimmune_diseases_rv24"    = "Autoimmune diseases",
+  "Respiratory_diseases_rv24"   = "Respiratory diseases",
+  "cancer_rv24"                 = "Cancer",
+  "HTA_rv24"                    = "Hypertension *",
+  "Hypercholesterolemia_rv24"   = "Hypercholesterolemia",
+  "Breast_disease_rv24"         = "Breast disease",
+  "last_week_prebiotic"         = "Prebiotic use",
+  "last_week_probiotic"         = "Probiotic use"
+)
+
+# Construir dataframe long: % de cada categoria dins de cada cluster
+cat_long <- imap_dfr(cat_vars, function(label, var) {
+  df %>%
+    group_by(Cluster_aju, category = .data[[var]]) %>%
+    summarise(n = n(), .groups = "drop") %>%
+    group_by(Cluster_aju) %>%
+    mutate(
+      pct      = n / sum(n) * 100,
+      variable = label
+    ) %>%
+    ungroup()
+}) %>%
+  mutate(
+    variable    = factor(variable, levels = unique(cat_vars)),
+    cluster_lab = factor(cluster_labels[as.character(Cluster_aju)],
+                         levels = c("High diversity",
+                                    "Intermediate diversity",
+                                    "Low diversity"))
+  )
+
+# Paletes de colors per variable
+# Variables Yes/No: vermell per Yes, gris per No
+yesno_colors <- c("No" = "#B0BEC5", "Yes" = "#E53935")
+
+# Funció per generar paleta automàtica per variables amb >2 categories
+make_palette <- function(n) {
+  if (n == 2) return(c("#eeeeee", "#aaa3c9"))
+  if (n == 3) return(c("#eeeeee", "#E37E00FF", "#aaa3c9"))
+  if (n == 4) return(c("#eeeeee", "#E37E00FF", "#aaa3c9", "#D9AD29FF"))
+  RColorBrewer::brewer.pal(n, "Set2")
+}
+
+
+
+# ---- Gràfic stacked bars ----
+p_cat <- ggplot(cat_long,
+                aes(x = pct, y = cluster_lab, fill = category)) +
+  geom_bar(stat = "identity", position = "stack",
+           width = 0.7, color = "white", linewidth = 0.3) +
+  geom_text(aes(label = ifelse(pct >= 8, paste0(round(pct, 0), "%"), "")),
+            position = position_stack(vjust = 0.5),
+            size = 2.5, color = "white", fontface = "bold") +
+  facet_wrap(~ variable, ncol = 4) +
+  scale_x_continuous(labels = label_percent(scale = 1),
+                     limits = c(0, 101),
+                     breaks = c(0, 25, 50, 75, 100),
+                     expand = c(0, 0)) +
+  scale_fill_brewer(palette = "Set2", name = "Category") +
+  labs(
+    title   = "A  Categorical variables — distribution per cluster",
+    x       = "Percentage (%)",
+    y       = NULL,
+    caption = "* p < 0.05"
+  ) +
+  #theme_bw(base_size = 10) +
+  theme(
+    strip.background   = element_rect(fill = "#f5f5f5", color = "grey70"),
+    strip.text         = element_text(face = "bold", size = 8.5),
+    legend.position    = "bottom",
+    legend.title       = element_text(face = "bold", size = 9),
+    legend.text        = element_text(size = 8),
+    axis.text.y        = element_text(size = 8.5, face = "bold"),
+    axis.text.x        = element_text(size = 7.5),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor   = element_blank(),
+    plot.title         = element_text(face = "bold", size = 11),
+    plot.caption       = element_text(size = 9, color = "grey40", hjust = 0)
+  )
+
+# NOTA: scale_fill_brewer aplica la mateixa paleta a tots els facets.
+# Si vols paletes independents per variable (recomanat), 
+# fes un plot per variable i combina amb patchwork (veure bloc 1b més avall)
+
+p_cat
+```
+
+
+```{r}
+# ============================================================
+# 1b. VERSIÓ MILLORADA: plot per variable amb paleta pròpia
+# (recomanada si les categories varien molt entre variables)
+# ============================================================
+
+plot_stacked <- function(data, var, label, legend_nrow = 1) {
+  d <- data %>%
+    filter(variable == label) %>%
+    mutate(category = factor(category))
+
+  n_cats <- length(unique(d$category))
+  pal    <- make_palette(n_cats)
+  names(pal) <- levels(d$category)
+
+  ggplot(d, aes(x = cluster_lab, y = pct, fill = category)) +  # x i y intercanviats
+    geom_bar(stat = "identity", position = "stack",
+             width = 0.65, color = "white", linewidth = 0.25) +
+    geom_text(aes(label = ifelse(pct >= 10, paste0(round(pct, 0), "%"), "")),
+              position = position_stack(vjust = 0.5),
+              size = 2.4, color = "white", fontface = "bold") +
+    
+    scale_fill_manual(values = pal, name = NULL) +
+    guides(fill = guide_legend(nrow = legend_nrow)) +
+    
+    scale_y_continuous(labels = label_percent(scale = 1),  # ara y és el %
+                       limits = c(0, 101), breaks = c(0, 25, 50, 75, 100),
+                       expand = c(0, 0)) +
+    scale_x_discrete() +                                    # ara x són els clusters
+    labs(title = label, x = NULL, y = NULL) +
+    theme_classic(base_size = 15) +
+    theme(
+      plot.title         = element_text(face = "bold", size = 12, hjust = 0),
+      legend.position    = "bottom",
+      legend.text        = element_text(size = 12),
+      legend.key.size    = unit(0.35, "cm"),
+      axis.text.x        = element_text(size = 12, color = "black", angle = 30, hjust = 1),
+      axis.text.y        = element_text(size = 12, color = "black"),
+      axis.line          = element_line(color = "black"),
+      panel.grid         = element_blank(),
+      plot.margin        = margin(3, 6, 3, 3)
+    )
+}
+
+# Generar un plot per cada variable
+# plots_list <- imap(cat_vars, function(label, var) {
+#   plot_stacked(cat_long, var, label)
+# })
+
+plots_list <- imap(cat_vars, function(label, var) {
+  nrow_leg <- ifelse(var %in% c("bmi", "Studies", "Exposome_urbanization", "med_category"), 2, 1)
+  plot_stacked(cat_long, var, label, legend_nrow = nrow_leg)
+})
+
+plots_list <- imap(cat_vars, function(label, var) {
+  message("var: ", var, " | label: ", label)  # debug
+  nrow_leg <- ifelse(var %in% c("bmi", "Studies", "Exposome_urbanization", "med_category"), 2, 1)
+  plot_stacked(cat_long, var, label, legend_nrow = nrow_leg)
+})
+
+# Combinar tots en un panel (5 columnes x files automàtiques)
+# p_cat_combined <- wrap_plots(plots_list, ncol = 4) +
+#   plot_annotation(
+#     title   = "A  Categorical variables — distribution per cluster",
+#     caption = "* p < 0.05 (significant association with cluster)",
+#     theme   = theme(
+#       plot.title   = element_text(face = "bold", size = 12),
+#       plot.caption = element_text(size = 12, color = "grey40", hjust = 0)
+#     )
+#   )
+
+p_cat_combined <- wrap_plots(plots_list, ncol = 4)
+
+p_cat_combined
+```
+
+
+```{r}
+# ============================================================
+# 2. VARIABLES CONTÍNUES — BOXPLOTS
+# ============================================================
+
+cluster_colors <- c(
+  "High diversity"         = "#a39dbf",
+  "Low diversity"          = "salmon3",
+  "Intermediate diversity" = "#D9AD29FF"
+)
+
+cont_vars <- c(
+  "Age"                              = "Age (years)",
+  "phyA_mets_week_rv"                = "Physical activity\n(METs/week)",
+  "Sedentarisme_laborable_tiempo_fw" = "Sedentary behaviour\n(h/day)",
+  "diet_score_weighted"              = "Diet quality score *",
+  "unheatlhy_score"                  = "Unhealthy score *",
+  "GMHI_score"                       = "GMHI score *"
+)
+
+cont_long <- imap_dfr(cont_vars, function(label, var) {
+  df %>%
+    select(Cluster_aju, value = all_of(var)) %>%
+    mutate(
+      variable    = label,
+      cluster_lab = factor(cluster_labels[as.character(Cluster_aju)],
+                           levels = c("High diversity",
+                                      "Intermediate diversity",
+                                      "Low diversity"))
+    )
+}) %>%
+  mutate(variable = factor(variable, levels = unique(cont_vars)))
+
+p_cont <- ggplot(cont_long,
+                 aes(x = cluster_lab, y = value, fill = cluster_lab)) +
+  geom_boxplot(outlier.size  = 0.4, outlier.alpha = 0.3,
+               width = 0.6, color = "grey30", linewidth = 0.4) +
+  facet_wrap(~ variable, scales = "free_y", ncol = 3) +
+  scale_fill_manual(values = cluster_colors, name = "Cluster") +
+  labs(
+    title   = "B  Continuous variables",
+    x       = NULL,
+    y       = NULL,
+    caption = "* p < 0.05"
+  ) +
+ # theme_bw(base_size = 10) +
+  theme_classic(base_size = 15) +
+theme(
+  strip.background   = element_blank(),
+  strip.text         = element_text(face = "bold", size = 12),
+  legend.position    = "none",
+  axis.text.x        = element_text(angle = 30, hjust = 1, size = 12, color = "black"),
+  axis.text.y        = element_text(size = 12, color = "black"),
+  axis.line          = element_line(color = "black"),
+  panel.grid         = element_blank(),
+  plot.title         = element_text(face = "bold", size = 15),
+  plot.caption       = element_text(size = 12, color = "grey40", hjust = 0),
+  plot.margin        = margin(3, 6, 3, 3)
+)
+
+p_cont
+```
+
+
+```{r}
+# ============================================================
+# 3. COMBINAR I GUARDAR
+# ============================================================
+
+
+#  paleta independent per variable (recomanada)
+p_final_B <- p_cat_combined / p_cont +
+  plot_layout(heights = c(3, 1)) +
+  plot_annotation(
+    title   = "A  Categorical variables — distribution per cluster",
+    caption = "* p < 0.05 (significant association with cluster)",
+    theme   = theme(
+      plot.title   = element_text(face = "bold", size = 12),
+      plot.caption = element_text(size = 9, color = "grey40", hjust = 0)
+    )
+  )
+```
+
+
+```{r}
+# Guardar ambdues opcions per comparar
+
+
+ggsave("figures/2_Figure_Table2_multipalette.png",
+       plot = p_final_B, width = 18, height = 26, dpi = 300, device = "png")
+
+
+
+```
+
+
+
+
+
+
+## 1.3 Plot unhealthy_score - unheatlhy_score
+
+```{r}
+library(ggpubr)
+summary(data_sample_sel$unheatlhy_score)
+
+
+compare_means(unheatlhy_score ~ group,  data.frame(unheatlhy_score= data_sample_sel$unheatlhy_score,group=data_sample_sel$Cluster_aju ))
+
+
+
+
+# Recodificar amb salt de línia
+data_sample_sel$Cluster_aju <- factor(data_sample_sel$Cluster_aju, 
+                       levels = c("High diversity", 
+                                  "Intermediate diversity", 
+                                  "Low diversity"),
+                       labels = c("High\ndiversity", 
+                                  "Intermediate\ndiversity", 
+                                  "Low\ndiversity"))
+
+data_sample_sel$Cluster_aju <- as.factor(data_sample_sel$Cluster_aju)
+my_comparisons <- combn(levels(data_sample_sel$Cluster_aju), 2, simplify = FALSE)
+
+jpeg(paste0("figures/unheatlhy_score.jpeg"),width=4.5,height=5,units="in",res=400)
+ggboxplot(data_sample_sel, x = "Cluster_aju", y = "unheatlhy_score",
+          color = "Cluster_aju",
+          palette = c("#a39dbf","#D9AD29FF","salmon3"),
+          title = "unheatlhy_score - Cluster") +
+  labs(x = "Cluster", y = "Unhealthy score") +
+  stat_compare_means(comparisons = my_comparisons,
+                     method = "wilcox.test",
+                     label = "p.signif",
+                     step.increase = 0.1) +
+  #stat_compare_means(label.y = 15)   +
+  theme(axis.text.x = element_text(size = 15),
+      axis.text.y = element_text(size = 15),
+      axis.title.x = element_text(size = 15, margin = margin(t = 15)),
+      axis.title.y = element_text(size = 15),
+      plot.title = element_text(hjust = 0),
+      legend.position = "none",
+      axis.line = element_line(color = "black", size = 0.5))
+dev.off()
+
+
+
+```
+
+```{r}
+library(ggpubr)
+summary(data_sample_sel$GMHI_score)
+
+
+compare_means(GMHI_score ~ group,  data.frame(GMHI_score= data_sample_sel$GMHI_score,group=data_sample_sel$Cluster_aju ))
+
+jpeg(paste0("figures/GMHI_cluster.jpeg"),width=4.5,height=5,units="in",res=400)
+ggboxplot(data_sample_sel, x = "Cluster_aju", y = "GMHI_score",
+          color = "Cluster_aju", palette =  c("#a39dbf","#D9AD29FF","salmon3"  ),
+          title = "GMHI_score - Cluster")+
+   labs(x = "Cluster", y = "Gut Microbiome Health Index (GMHI_score)") +
+ stat_compare_means(comparisons = my_comparisons,
+                     method = "wilcox.test",
+                     label = "p.signif",
+                     step.increase = 0.1) +
+ #stat_compare_means(label.y = 5)   +
+  #scale_x_discrete(labels = c("asymptomatic/mild disease" = "asymptomatic/mild", "moderate_disease" = "moderate", "severe_disease" = "severe")) +
+ theme(axis.text.x = element_text(size = 15),
+      axis.text.y = element_text(size = 15),
+      axis.title.x = element_text(size = 15, margin = margin(t = 15)),
+      axis.title.y = element_text(size = 15),
+      plot.title = element_text(hjust = 0),
+      legend.position = "none",
+      axis.line = element_line(color = "black", size = 0.5))
+dev.off()
+
+```
+```{r}
+library(ggpubr)
+summary(data_sample_sel$chalson_score)
+
+
+compare_means(chalson_score ~ group,  data.frame(chalson_score= data_sample_sel$chalson_score,group=data_sample_sel$Cluster_aju ))
+my_comparisons <- list(  c("1", "2"), c("1", "3"), c("2", "3") )
+data_sample_sel$Cluster_aju <- factor(data_sample_sel$Cluster_aju, levels = c("1", "2", "3"))
+
+jpeg(paste0("figures/chalson_score_cluster.jpeg"),width=4,height=4,units="in",res=400)
+ggboxplot(data_sample_sel, x = "Cluster_aju", y = "chalson_score",
+          color = "Cluster_aju", palette =  c("#a39dbf","#D9AD29FF","salmon3"  ),
+          title = "Charlson index with risk factors - Cluster")+
+   labs(x = "Cluster", y = "Charlson index with risk factors") +
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+ stat_compare_means(label.y = 20)   +
+  #scale_x_discrete(labels = c("asymptomatic/mild disease" = "asymptomatic/mild", "moderate_disease" = "moderate", "severe_disease" = "severe")) +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5)) 
+dev.off()
+
+```
+
+
+
+## 1.4 supp. table - Dieta
+
+
+```{r}
+# 1 selecció variables:
+
+metadata_feces_sel <- metadata_feces[,c(1, 2, 29:57, 63:91)]
+
+
+
+# 2 recodificar:
+
+  ## last weeek -  3:31 -> ordinal contínua
+# 1	Nunca
+# 2	1 vez a la semana
+# 3	2-4 veces a la semana
+# 4	5-6 veces a la semana
+# 5	1 vez al día
+# 6	2-3 veces al día
+# 7	4-5 veces al día
+# 8	Más de 6 veces al día
+
+
+  
+  ## last 24h - 32:60
+#  1	Si - últimas 24h
+
+
+
+metadata_feces_sel <- metadata_feces_sel %>%
+  mutate(across(32:60, ~ case_when(
+    . == 1              ~ "Yes",
+    is.na(.)            ~ "No",     # això sí transforma els NA
+    TRUE                ~ as.character(.)
+  )))
+
+```
+
+```{r}
+# 3 seleccionar mostres
+table(metadata_feces_sel$id_icobiobanc %in% rownames(cluster_sample))
+
+metadata_feces_sel <- metadata_feces_sel[metadata_feces_sel$id_icobiobanc  %in% rownames(cluster_sample) ,]
+
+metadata_feces_sel <- data.frame(metadata_feces_sel)
+rownames(metadata_feces_sel) <- metadata_feces_sel$id_icobiobanc
+metadata_feces_sel[,c(1:2)] <- NULL
+
+metadata_feces_sel
+
+
+# Afegir cluster id
+metadata_feces_sel$Cluster_aju <- cluster_sample[rownames(metadata_feces_sel), "Cluster_aju"]
+
+```
+
+	
+```{r}
+
+
+
+# Paquets necessaris
+library(dplyr)
+library(gtsummary)
+library(gt)
+
+# Determinar class
+
+sapply(metadata_feces_sel, class)
+
+metadata_feces_sel <- metadata_feces_sel %>%
+  # last_week_* com a numeric per mostrar mitjana ± SD
+  mutate(across(starts_with("last_week_"), ~as.numeric(as.character(.)))) %>%
+  # last_24h_* com a factor amb nivells "No"/"Yes" per Chi-square
+  mutate(across(starts_with("last_24h_"), ~factor(., levels = c("No", "Yes"))))
+
+
+######################3
+
+
+metadata_feces_sel <- metadata_feces_sel %>%
+  mutate(across(1:29, as.numeric ))
+
+metadata_feces_sel <- metadata_feces_sel %>%
+  mutate(across(starts_with("last_week_"), as.numeric))
+
+
+
+metadata_feces_sel <- metadata_feces_sel %>%
+  mutate(across(30:58, as.factor))
+
+# comprovació:
+sapply(metadata_feces_sel, class)
+######################3
+
+
+
+
+
+# gtsummary::tbl_summary() i add_p() aplica automàticament el test estadístic adequat per a cada variabl
+# Crear taula resum
+
+library(cardx)
+library(gtsummary)
+
+aula_dieta <- metadata_feces_sel %>%
+  tbl_summary(
+    by = Cluster_aju,
+    type = list(
+      starts_with("last_week_") ~ "continuous",
+      starts_with("last_24h_") ~ "categorical"
+    ),
+    statistic = list(
+      all_continuous() ~ "{mean} ± {sd}",
+      all_categorical() ~ "{n} ({p}%)"
+    ),
+    missing = "no"
+  ) %>%
+  add_p(test = list(
+    all_continuous() ~ "kruskal.test",
+    all_categorical() ~ "chisq.test"
+  )) %>%
+  add_q(method = "fdr") %>% 
+  modify_spanning_header(
+    c("stat_1", "stat_2", "stat_3", "p.value") ~ "**Comparació entre clústers**"
+  ) %>%
+  bold_labels()
+```
+
+```{r}
+# guardar taula:
+#install.packages("writexl")  # Només cal fer-ho un cop
+df_export_dieta <- as_tibble(aula_dieta)
+writexl::write_xlsx(df_export_dieta, "figures/2_taula_supp_cluster_variables_dieta_qvalue.xlsx")
+
+
+
+```
+
+
+# 2 Forest plot varibles - Importancia de les variables 
+
+
+visualizing independent risk factors associated with an unhealthy microbiome cluster 
+
+## 2.1 FOREST PLOT INICIAL
+### calcul OR
+
+
+```{r}
+# ── PREPARACIÓ DE DADES ────────────────────────────────────────────────────────
+data_sample_forest <- cluster_sample[, c("Cluster_aju", "bmi", "Studies",
+                                          "Cardiobascular_disease_rv24",
+                                          "Digestive_disease_rv24", "HTA_rv24",
+                                          "phyA_mets_week_rv", "smoking_habit_rv",
+                                          "med_category", "diet_score_weighted")]
+
+data_sample_forest$Cluster_aju <- relevel(factor(data_sample_forest$Cluster_aju), ref = "High diversity")
+data_sample_forest <- cluster_sample[,c("Cluster_aju","bmi","Studies",  "Cardiobascular_disease_rv24" , "Digestive_disease_rv24","HTA_rv24","phyA_mets_week_rv","smoking_habit_rv","med_category","diet_score_weighted")]
+
+
+# Variables d'interès
+vars <- c("bmi", "Studies", "Cardiobascular_disease_rv24",
+          "Digestive_disease_rv24", "HTA_rv24", "phyA_mets_week_rv",
+          "smoking_habit_rv", "diet_score_weighted", "med_category")
+
+# Cluster_aju és factor
+data_sample_forest$Cluster_aju <- as.factor(data_sample_forest$Cluster_aju)
+
+
+
+data_sample_forest$Studies <- as.character(data_sample_forest$Studies)
+data_sample_forest$med_category <- as.character(data_sample_forest$med_category)
+
+data_sample_forest$Studies <- relevel(factor(data_sample_forest$Studies), ref = "Without / Primary studies")
+data_sample_forest$med_category <- relevel(factor(data_sample_forest$med_category), ref = "No medication")
+
+
+
+
+
+# rescalar variables numeriques:
+
+
+
+data_sample_forest$phyA_mets_week_rv <- data_sample_forest$phyA_mets_week_rv / sd(data_sample_forest$phyA_mets_week_rv, na.rm = TRUE)
+
+data_sample_forest$diet_score_weighted <- data_sample_forest$diet_score_weighted / sd(data_sample_forest$diet_score_weighted, na.rm = TRUE)
+
+
+```
+
+### REGRESSIÓ POLITÒMICA
+
+Això ens dona una taula amb un p-value global per variable (no per categoria), a reportar al manuscrit.
+
+
+
+```{r}
+# ── REGRESSIÓ POLITÒMICA (p-values globals per variable) ──────────────────────
+library(nnet)
+library(car)
+
+data_sample_forest$Cluster_aju <- relevel(
+  factor(data_sample_forest$Cluster_aju), ref = "High diversity"
+)
+
+formula_multinom <- as.formula(paste("Cluster_aju ~", paste(vars, collapse = " + ")))
+
+model_multinom <- multinom(formula_multinom, data = data_sample_forest)
+
+# P-values globals per variable (test de Wald)
+pvals_globals <- Anova(model_multinom, type = "II")
+print(pvals_globals)
+
+# OR per cada cluster vs Cluster 1 (referència)
+OR_multinom <- exp(coef(model_multinom))
+CI_multinom  <- exp(confint(model_multinom))
+```
+
+
+
+### Funcio comparativa
+```{r}
+# funció comparativa entre clusters:
+
+get_or_table <- function(data, cluster1, cluster2) {
+  # Filtrar només els dos clústers a comparar
+  df <- data %>% 
+    filter(Cluster_aju %in% c(cluster1, cluster2)) %>%
+    mutate(Cluster_bin = ifelse(Cluster_aju == cluster2, 1, 0))  # referència és cluster1
+
+  # Crear fórmula dinàmica
+  formula <- as.formula(paste("Cluster_bin ~", paste(vars, collapse = " + ")))
+
+  # Ajustar model
+  model <- glm(formula, data = df, family = binomial)
+
+  # Calcular OR i CI
+  OR <- exp(coef(model))
+  CI <- exp(confint(model))
+
+  # Taula
+  out <- data.frame(
+    Variable = names(OR),
+    OR = round(OR, 2),
+    CI_lower = round(CI[, 1], 2),
+    CI_upper = round(CI[, 2], 2),
+    Comparison = paste0("Cluster ", cluster1, " vs ", cluster2)
+  )
+  
+  return(out[-1, ])  # Treu intercept
+}
+
+
+
+get_or_table <- function(data, cluster1, cluster2) {
+  # Filtrar només els dos clústers a comparar
+  df <- data %>% 
+    filter(Cluster_aju %in% c(cluster1, cluster2)) %>%
+    mutate(Cluster_bin = ifelse(Cluster_aju == cluster2, 1, 0))  # referència és cluster1
+
+  # Crear fórmula dinàmica
+  formula <- as.formula(paste("Cluster_bin ~", paste(vars, collapse = " + ")))
+
+  # Ajustar model
+  model <- glm(formula, data = df, family = binomial)
+
+  # Calcular OR i CI
+  OR <- exp(coef(model))
+  CI <- exp(confint(model))
+  
+  # Agafar p-values
+  pvals <- summary(model)$coefficients[, 4]  # 4a columna és p-value
+
+  # Taula
+  out <- data.frame(
+    Variable = names(OR),
+    OR = round(OR, 2),
+    CI_lower = round(CI[, 1], 2),
+    CI_upper = round(CI[, 2], 2),
+    p_value = round(pvals, 4),
+    Comparison = paste0("Cluster ", cluster1, " vs ", cluster2)
+  )
+  
+  return(out[-1, ])  # Treu intercept
+}
+```
+
+
+
+
+
+
+```{r}
+# aplicar per a cadascuna de les comparatives.
+
+# Resultats
+or_1_vs_2 <- get_or_table(data_sample_forest, "1", "2")
+or_1_vs_3 <- get_or_table(data_sample_forest, "1", "3")
+or_2_vs_3 <- get_or_table(data_sample_forest, "2", "3")
+
+# Combinar taules
+final_or_table <- bind_rows(or_1_vs_2, or_1_vs_3, or_2_vs_3)
+
+final_or_table
+```
+```{r}
+# eliminem 
+# bmiUnderweight
+# StudiesNo education
+library(dplyr)
+
+final_or_table_sel <- final_or_table[!final_or_table$Variable %in% c("bmiUnderweight", "StudiesNo education"),]
+
+colnames(final_or_table_sel)
+```
+
+
+```{r}
+
+
+results_table <- final_or_table_sel %>% 
+  dplyr::select(Variable, OR, CI_lower, CI_upper, Comparison, p_value) %>% 
+  tidyr::pivot_wider(names_from = Comparison, values_from = c(OR, CI_lower, CI_upper, p_value)) %>% 
+  arrange(Variable)
+
+
+
+# ordenar variables:
+
+# reordenar files
+ordre_manual <- c("bmiObesity","bmiOverweight","StudiesProfessional education","StudiesSecondary studies","StudiesSixth Form",
+ "StudiesUniversity studies","Cardiobascular_disease_rv24Yes","Digestive_disease_rv24Yes","HTA_rv24Yes","phyA_mets_week_rv","diet_score_weighted","smoking_habit_rvex-smoker","smoking_habit_rvsmoker","med_categoryAntibiotics","med_categoryNon-antibiotic medication")
+results_table$Variable <- factor(results_table$Variable, levels = ordre_manual)
+results_table <- results_table %>% arrange(Variable)
+
+# rename variable
+results_table$Variable <- c("BMI-Obesity","BMI-Overweight","Studies-Professional education","Studies-Secondary studies","Studies-Sixth Form",
+ "Studies-University studies","Cardiobascular disease","Digestive disease","HTA","Physical activity (mets/week)","Diet score weighted","Smoking habit ex-smoker","Smoking habit smoker","Medication-Antibiotics","Medication-Non-antibiotic medication")
+
+```
+
+
+```{r}
+# Prepara el text (llegenda esquerra) del plot
+tabletext <- cbind(
+  Variable = results_table$Variable,
+  `Cluster 1 vs 2` = sprintf("%.2f (%.2f–%.2f)", results_table$`OR_Cluster 1 vs 2`, results_table$`CI_lower_Cluster 1 vs 2`, results_table$`CI_upper_Cluster 1 vs 2`),
+  `Cluster 1 vs 3` = sprintf("%.2f (%.2f–%.2f)", results_table$`OR_Cluster 1 vs 3`, results_table$`CI_lower_Cluster 1 vs 3`, results_table$`CI_upper_Cluster 1 vs 3`),
+  `Cluster 2 vs 3` = sprintf("%.2f (%.2f–%.2f)", results_table$`OR_Cluster 2 vs 3`, results_table$`CI_lower_Cluster 2 vs 3`, results_table$`CI_upper_Cluster 2 vs 3`)
+)
+
+
+
+results_table$group <- c("BMI", "BMI", "Studies", "Studies", "Studies", "Studies", "Cardiobascular disease", "Digestive disease"  , "HTA"     ,     "Physical activity" ,"Diet", "Smoking"  , "Smoking"   ,  "Medication"  ,  "Medication")
+
+
+results_table <- results_table %>%
+  mutate(
+    `p_value_Cluster 1 vs 2` = paste0(
+      sprintf("%.3f", `p_value_Cluster 1 vs 2`),
+      case_when(
+        `p_value_Cluster 1 vs 2` < 0.001 ~ "***",
+        `p_value_Cluster 1 vs 2` < 0.01  ~ "**",
+        `p_value_Cluster 1 vs 2` < 0.05  ~ "*",
+        TRUE ~ ""
+      )
+    ),
+    `p_value_Cluster 1 vs 3` = paste0(
+      sprintf("%.3f", `p_value_Cluster 1 vs 3`),
+      case_when(
+        `p_value_Cluster 1 vs 3` < 0.001 ~ "***",
+        `p_value_Cluster 1 vs 3` < 0.01  ~ "**",
+        `p_value_Cluster 1 vs 3` < 0.05  ~ "*",
+        TRUE ~ ""
+      )
+    ),
+    `p_value_Cluster 2 vs 3` = paste0(
+      sprintf("%.3f", `p_value_Cluster 2 vs 3`),
+      case_when(
+        `p_value_Cluster 2 vs 3` < 0.001 ~ "***",
+        `p_value_Cluster 2 vs 3` < 0.01  ~ "**",
+        `p_value_Cluster 2 vs 3` < 0.05  ~ "*",
+        TRUE ~ ""
+      )
+    )
+  )
+
+
+
+library(dplyr)
+library(stringr)
+
+results_table <- results_table %>%
+  mutate(across(
+    where(is.character),  # aplica només a columnes character
+    ~ str_replace_all(., "^0\\.000\\*\\*\\*$", "<0.001***")  # substitueix exactament "0.000***"
+  ))
+```
+
+
+
+```{r}
+# Crear labeltext amb fila de títol
+tabletext12 <- rbind(
+  c("Variable", "OR (95% CI)", "p-value"),  # fila de títol
+  cbind(
+    as.character(results_table$Variable),
+    sprintf("%.2f (%.2f–%.2f)",
+            results_table$`OR_Cluster 1 vs 2`,
+            results_table$`CI_lower_Cluster 1 vs 2`,
+            results_table$`CI_upper_Cluster 1 vs 2`),
+    as.character(results_table$`p_value_Cluster 1 vs 2`)  # ja té asteriscs
+  )
+)
+
+tabletext12 <- as.matrix(tabletext12)
+
+
+
+library(forestplot)
+
+jpeg(paste0("figures/4_forestplot_cl_1vs2.jpeg"),width=8,height=5,units="in",res=400)
+
+# Cridar forestplot sense colheader (ja hem posat fila de títol)
+forestplot(labeltext = tabletext12,
+           mean = c(NA, results_table$`OR_Cluster 1 vs 2`),
+           lower = c(NA, results_table$`CI_lower_Cluster 1 vs 2`),
+           upper = c(NA, results_table$`CI_upper_Cluster 1 vs 2`),
+           zero = 1,
+           xlog = TRUE,
+           boxsize = 0.2,
+           col = fpColors(box = c("#a39dbf","#D9AD29FF","salmon3"),
+                          lines = c("#a39dbf","#D9AD29FF","salmon3"),
+                          summary = "red"),
+           xlab = "Odds Ratio (log scale)",
+           align = c("l", "l", "l"),
+           colgap = unit(2, "mm"),
+           graphwidth = unit(30, "mm"),
+           lwd.zero = 2,
+           lwd.xaxis = 1.5,
+           lwd.ci = 1.2)
+
+
+grid.text(
+  c("Cluster 1 vs 2"),              # Text del títol
+  x = unit(0.80, "npc"),         # 0.95 = prop de la dreta (de 0 a 1)
+  y = unit(0.98, "npc"),         # 0.98 = una mica per sota del marge superior
+  just = "right",                # Alineació a la dreta
+  gp = gpar(fontsize = 14, fontface = "bold")
+)
+
+
+
+
+
+
+dev.off()
+```
+
+
+```{r}
+
+tabletext13 <- rbind(
+  c("Variable", "OR (95% CI)", "p-value"),  # fila de títol
+  cbind(
+    as.character(results_table$Variable),
+    sprintf("%.2f (%.2f–%.2f)",
+            results_table$`OR_Cluster 1 vs 3`,
+            results_table$`CI_lower_Cluster 1 vs 3`,
+            results_table$`CI_upper_Cluster 1 vs 3`),
+    as.character(results_table$`p_value_Cluster 1 vs 3`)  # ja té asteriscs
+  )
+)
+
+tabletext13 <- as.matrix(tabletext13)
+
+
+
+jpeg(paste0("figures/4_forestplot_cl_1vs3.jpeg"),width=8,height=5,units="in",res=400)
+forestplot(labeltext = tabletext13,
+           mean = c(NA, results_table$`OR_Cluster 1 vs 3`),
+           lower = c(NA, results_table$`CI_lower_Cluster 1 vs 3`),
+           upper = c(NA, results_table$`CI_upper_Cluster 1 vs 3`),
+           zero = 1,
+           xlog = TRUE,
+           boxsize = 0.2,
+           col = fpColors(box = c("#a39dbf","#D9AD29FF","salmon3"),
+                          lines = c("#a39dbf","#D9AD29FF","salmon3"),
+                          summary = "red"),
+           xlab = "Odds Ratio (log scale)",
+           align = c("l", "l", "l"),
+           colgap = unit(2, "mm"),
+           graphwidth = unit(30, "mm"),
+           lwd.zero = 2,
+           lwd.xaxis = 1.5,
+           lwd.ci = 1.2)
+
+
+grid.text(
+  c("Cluster 1 vs 3"),              # Text del títol
+  x = unit(0.80, "npc"),         # 0.95 = prop de la dreta (de 0 a 1)
+  y = unit(0.98, "npc"),         # 0.98 = una mica per sota del marge superior
+  just = "right",                # Alineació a la dreta
+  gp = gpar(fontsize = 14, fontface = "bold")
+)
+
+
+
+dev.off()
+```
+
+
+```{r}
+
+tabletext23 <- rbind(
+  c("Variable", "OR (95% CI)", "p-value"),  # fila de títol
+  cbind(
+    as.character(results_table$Variable),
+    sprintf("%.2f (%.2f–%.2f)",
+            results_table$`OR_Cluster 2 vs 3`,
+            results_table$`CI_lower_Cluster 2 vs 3`,
+            results_table$`CI_upper_Cluster 2 vs 3`),
+    as.character(results_table$`p_value_Cluster 2 vs 3`)  # ja té asteriscs
+  )
+)
+
+tabletext23 <- as.matrix(tabletext23)
+
+
+jpeg(paste0("figures/4_forestplot_cl_2vs3.jpeg"),width=8,height=5,units="in",res=400)
+forestplot(labeltext = tabletext23,
+           mean = c(NA, results_table$`OR_Cluster 2 vs 3`),
+           lower = c(NA, results_table$`CI_lower_Cluster 2 vs 3`),
+           upper = c(NA, results_table$`CI_upper_Cluster 2 vs 3`),
+           zero = 1,
+           xlog = TRUE,
+           boxsize = 0.2,
+           col = fpColors(box = c("#a39dbf","#D9AD29FF","salmon3"),
+                          lines = c("#a39dbf","#D9AD29FF","salmon3"),
+                          summary = "red"),
+           xlab = "Odds Ratio (log scale)",
+           align = c("l", "l", "l"),
+           colgap = unit(2, "mm"),
+           graphwidth = unit(30, "mm"),
+           lwd.zero = 2,
+           lwd.xaxis = 1.5,
+           lwd.ci = 1.2)
+
+
+grid.text(
+  c("Cluster 2 vs 3"),              # Text del títol
+  x = unit(0.80, "npc"),         # 0.95 = prop de la dreta (de 0 a 1)
+  y = unit(0.98, "npc"),         # 0.98 = una mica per sota del marge superior
+  just = "right",                # Alineació a la dreta
+  gp = gpar(fontsize = 14, fontface = "bold")
+)
+
+dev.off()
+```
+
+
+
+
+
+
+
+```{r}
+
+# TOT JUNTS PROVA
+
+forestplot(  labeltext = tabletext, #[, c("Variable", "Cluster 1 vs 2")],
+  #mean = results_table$`OR_Cluster 1 vs 2`,
+  mean = cbind(c(results_table$`OR_Cluster 1 vs 2`), c( results_table$`OR_Cluster 1 vs 3`), c( results_table$`OR_Cluster 2 vs 3`)),
+  #lower = results_table$`CI_lower_Cluster 1 vs 2`,
+  lower = cbind(c(results_table$`CI_lower_Cluster 1 vs 2`), c( results_table$`CI_lower_Cluster 1 vs 3`), c( results_table$`CI_lower_Cluster 2 vs 3`)),
+  #upper = results_table$`CI_upper_Cluster 1 vs 2`,
+  upper = cbind(c(results_table$`CI_upper_Cluster 1 vs 2`), c(results_table$`CI_upper_Cluster 1 vs 3`), c( results_table$`CI_upper_Cluster 2 vs 3`)),
+ # is.summary = c(TRUE, rep(FALSE, nrow(results_table))),
+  xlog = TRUE,  # Escala logarítmica
+  col = forestplot::fpColors(box = c("#a39dbf","#D9AD29FF","salmon3")  , lines = c("#a39dbf","#D9AD29FF","salmon3")  , summary = "red"),
+  title = "",
+  #colheader = c(),
+  xlab = "Odds Ratio (log scale)",
+  zero = 1,
+  boxsize = 0.2,
+  align = c("l", "l", "l", "l"),  # Alinea mejor y reduce espacio
+  colgap = unit(2, "mm"),  # Reduce espacio entre columnas
+  graphwidth = unit(70, "mm"),  # **Hacer la columna del Forest Plot más ancha**
+  #graph.pos = ncol(table_text) + 1,
+  lwd.zero = 2,
+  lwd.xaxis = 1.5,
+  lwd.ci = 1.2,
+  legend = c('Cluster 1 vs 2', 'Cluster 1 vs 3', 'Cluster 2 vs 3')
+)
+  
+
+
+```
+
+
+## 2.2 FOREST PLOT INICIAL MODIF
+
+### 2.2.1 Prep dades
+```{r}
+# ── PREPARACIÓ DE DADES ────────────────────────────────────────────────────────
+data_sample_forest <- cluster_sample[, c("Cluster_aju", "bmi", "Studies","Digestive_disease_rv24", "HTA_rv24","phyA_mets_week_rv", "diet_score_weighted","smoking_habit_rv","med_category" )]
+
+
+
+data_sample_forest$Cluster_aju <- relevel(
+  factor(data_sample_forest$Cluster_aju,
+         levels = c("High diversity", "Intermediate diversity", "Low diversity")),
+  ref = "High diversity"
+)
+
+data_sample_forest
+```
+
+```{r}
+# 1. ORDENAR CATEGORIES DE MENOR A MAJOR ──────────────────────────────────────
+data_sample_forest$bmi <- factor(data_sample_forest$bmi,
+                                  levels = c("Normal / Underweight", "Overweight", "Obese"))
+
+data_sample_forest$smoking_habit_rv <- factor(data_sample_forest$smoking_habit_rv,
+                                               levels = c("non smoker", "ex-smoker", "smoker"))
+
+data_sample_forest$med_category <- factor(data_sample_forest$med_category,
+                                           levels = c("No medication",
+                                                      "Non-antibiotic medication",
+                                                      "Antibiotics"))
+```
+
+```{r}
+# 2. STUDIES COM A TREND ───────────────────────────────────────────────────────
+data_sample_forest$Studies_trend <- as.numeric(factor(
+  data_sample_forest$Studies,
+  levels = c("Without / Primary studies", "Secondary / Professional studies", "University studies"),
+  ordered = TRUE
+))
+```
+
+```{r}
+# 3. ESCALAR VARIABLES CONTÍNUES PER 1SD ──────────────────────────────────────
+data_sample_forest$phyA_mets_week_rv <- data_sample_forest$phyA_mets_week_rv /
+  sd(data_sample_forest$phyA_mets_week_rv, na.rm = TRUE)
+
+data_sample_forest$diet_score_weighted <- data_sample_forest$diet_score_weighted /
+  sd(data_sample_forest$diet_score_weighted, na.rm = TRUE)
+```
+
+```{r}
+# 4. RELEVELS EXPLÍCITS ────────────────────────────────────────────────────────
+data_sample_forest$bmi             <- relevel(data_sample_forest$bmi, ref = "Normal / Underweight")
+data_sample_forest$med_category    <- relevel(data_sample_forest$med_category, ref = "No medication")
+data_sample_forest$smoking_habit_rv <- relevel(data_sample_forest$smoking_habit_rv, ref = "non smoker")
+
+# Variables del model ──────────────────────────────────────────────────────────
+vars <- c("bmi",  "Digestive_disease_rv24",
+          "HTA_rv24", "phyA_mets_week_rv", "smoking_habit_rv",
+          "diet_score_weighted", "med_category", "Studies_trend")
+
+```
+
+### 2.2.2 Regressió politomica
+
+```{r}
+# ── REGRESSIÓ POLITÒMICA ──────────────────────────────────────────────────────
+
+## En lloc de fer 3 comparacions binàries separades, fer una sola regressió logística multinomial (politòmica) amb els 3 clusters com a variable resposta. Això permet obtenir p-values globals per a cada variable (test de Wald o likelihood ratio) i és estadísticament més correcte.
+
+
+library(nnet)
+library(car)
+
+formula_multinom <- as.formula(paste("Cluster_aju ~", paste(vars, collapse = " + ")))
+model_multinom   <- multinom(formula_multinom, data = data_sample_forest)
+
+pvals_globals <- Anova(model_multinom, type = "II")
+print(pvals_globals)
+# > print(pvals_globals)
+# Analysis of Deviance Table (Type II tests)
+# 
+# Response: Cluster_aju
+#                        LR Chisq Df Pr(>Chisq)    
+# bmi                      9.5262  4   0.049212 *  
+# Digestive_disease_rv24   9.1344  2   0.010387 *  
+# HTA_rv24                 6.3604  2   0.041577 *  
+# phyA_mets_week_rv        0.3809  2   0.826576    
+# smoking_habit_rv        13.7064  4   0.008294 ** 
+# diet_score_weighted      7.9535  2   0.018746 *  
+# med_category            30.4712  4  3.924e-06 ***
+# Studies_trend            4.2681  2   0.118354    
+# ---
+# Signif. codes:  0 ‘***’ 0.001 ‘**’ 0.01 ‘*’ 0.05 ‘.’ 0.1 ‘ ’ 1 
+
+
+OR_multinom <- exp(coef(model_multinom))
+CI_multinom  <- exp(confint(model_multinom))
+```
+
+
+```{r}
+# guardar resultats:
+library(dplyr)
+
+# ── FORMATEJAR TAULA DE P-VALUES GLOBALS ──────────────────────────────────────
+supp_multinom <- data.frame(
+  Variable = rownames(pvals_globals),
+  LR_Chisq = round(pvals_globals$`LR Chisq`, 3),
+  Df       = pvals_globals$Df,
+  p_value  = round(pvals_globals$`Pr(>Chisq)`, 4)
+) %>%
+  mutate(
+    # Etiquetes llegibles
+    Variable = case_when(
+      Variable == "bmi"                    ~ "BMI",
+      Variable == "Digestive_disease_rv24" ~ "Digestive disease",
+      Variable == "HTA_rv24"               ~ "Hypertension",
+      Variable == "phyA_mets_week_rv"      ~ "Physical activity (1 SD)",
+      Variable == "smoking_habit_rv"       ~ "Smoking habit",
+      Variable == "diet_score_weighted"    ~ "Diet score (1 SD)",
+      Variable == "med_category"           ~ "Medication category",
+      Variable == "Studies_trend"          ~ "Educational level (trend)",
+      TRUE ~ Variable
+    ),
+    # Format p-value amb asteriscs
+    p_value_fmt = case_when(
+      p_value < 0.001 ~ paste0(sprintf("%.4f", p_value), " ***"),
+      p_value < 0.01  ~ paste0(sprintf("%.4f", p_value), " **"),
+      p_value < 0.05  ~ paste0(sprintf("%.4f", p_value), " *"),
+      TRUE            ~ sprintf("%.4f", p_value)
+    )
+  ) %>%
+  arrange(p_value) %>%                    # ordenar de més a menys significatiu
+  dplyr::select(Variable, LR_Chisq, Df, p_value_fmt)
+
+# Renomenar columnes per la taula final
+colnames(supp_multinom) <- c("Variable", "LR Chi-squared", "df", "p-value")
+
+# ── GUARDAR COM xlsx ───────────────────────────────────────────────────────────
+write.xlsx(supp_multinom, 
+          "figures/4_SuppTable_multinomial_pvalues.xlsx", 
+          rowNames = FALSE)
+
+print(supp_multinom)
+```
+
+
+
+### 2.2.3 Funció OR binària
+```{r}
+
+# ── FUNCIÓ OR BINÀRIA ─────────────────────────────────────────────────────────
+get_or_table <- function(data, cluster1, cluster2) {
+  df <- data %>%
+    filter(Cluster_aju %in% c(cluster1, cluster2)) %>%
+    mutate(Cluster_bin = ifelse(Cluster_aju == cluster2, 1, 0))
+
+  formula <- as.formula(paste("Cluster_bin ~", paste(vars, collapse = " + ")))
+  model   <- glm(formula, data = df, family = binomial)
+
+  OR    <- exp(coef(model))
+  CI    <- exp(confint(model))
+  pvals <- summary(model)$coefficients[, 4]
+
+  out <- data.frame(
+    Variable   = names(OR),
+    OR         = round(OR, 2),
+    CI_lower   = round(CI[, 1], 2),
+    CI_upper   = round(CI[, 2], 2),
+    p_value    = round(pvals, 4),
+    Comparison = paste0(cluster1, " vs ", cluster2)
+  )
+  return(out[-1, ])
+}
+
+```
+
+### 2.2.4 Càlcul ORs
+```{r}
+# ── CÀLCUL ORs ────────────────────────────────────────────────────────────────
+or_hi_vs_lo   <- get_or_table(data_sample_forest, "High diversity",         "Low diversity")
+or_hi_vs_int  <- get_or_table(data_sample_forest, "High diversity",         "Intermediate diversity")
+or_lo_vs_int  <- get_or_table(data_sample_forest, "Low diversity",          "Intermediate diversity")
+
+final_or_table <- bind_rows(or_hi_vs_lo, or_hi_vs_int, or_lo_vs_int)
+final_or_table
+```
+
+
+```{r}
+# ── PIVOT I ORDENACIÓ ─────────────────────────────────────────────────────────
+results_table <- final_or_table %>%
+  dplyr::select(Variable, OR, CI_lower, CI_upper, Comparison, p_value) %>%
+  tidyr::pivot_wider(names_from  = Comparison,
+                     values_from = c(OR, CI_lower, CI_upper, p_value))
+
+# Noms de columnes generats automàticament
+comp_hi_lo  <- "High vs Low diversity"
+comp_hi_int <- "High vs Intermediate diversity"
+comp_lo_int <- "Low vs Intermediate diversity"
+
+ordre_manual <- c(
+  "bmiOverweight", "bmiObese",
+  "Studies_trend",
+  "Digestive_disease_rv24Yes",
+  "HTA_rv24Yes",
+  "phyA_mets_week_rv",
+  "diet_score_weighted",
+  "smoking_habit_rvex-smoker", "smoking_habit_rvsmoker",
+  "med_categoryNon-antibiotic medication", "med_categoryAntibiotics"
+)
+
+results_table$Variable <- factor(results_table$Variable, levels = ordre_manual)
+results_table <- results_table %>% arrange(Variable)
+
+results_table$Variable <- c(
+  "BMI - Overweight", "BMI - Obese",
+  "Studies (trend per level)",
+  "Digestive disease",
+  "Hypertension",
+  "Physical activity (1 SD)",
+  "Diet score (1 SD)",
+  "Smoking - Ex-smoker", "Smoking - Current smoker",
+  "Medication - Non-antibiotic", "Medication - Antibiotics"
+)
+
+results_table$group <- c(
+  "BMI", "BMI",
+  "Studies",
+  "Digestive disease",
+  "Hypertension",
+  "Physical activity",
+  "Diet",
+  "Smoking", "Smoking",
+  "Medication", "Medication"
+)
+
+results_table
+```
+
+```{r}
+# ── FORMAT P-VALUES ───────────────────────────────────────────────────────────
+format_pval <- function(col) {
+  ifelse(col < 0.001, "<0.001***",
+    paste0(sprintf("%.3f", col),
+           case_when(col < 0.01 ~ "**",
+                     col < 0.05 ~ "*",
+                     TRUE       ~ "")))
+}
+
+results_table <- results_table %>%
+  mutate(
+    `p_value_High diversity vs Low diversity`          = format_pval(`p_value_High diversity vs Low diversity`),
+    `p_value_High diversity vs Intermediate diversity` = format_pval(`p_value_High diversity vs Intermediate diversity`),
+    `p_value_Low diversity vs Intermediate diversity`  = format_pval(`p_value_Low diversity vs Intermediate diversity`)
+  )
+
+```
+
+### 2.2.5 Plot
+```{r}
+# ── FUNCIÓ FOREST PLOT INDIVIDUAL ─────────────────────────────────────────────
+library(forestplot)
+library(grid)
+
+plot_forest <- function(or_col, lo_col, hi_col, pval_col, title_text, filename) {
+
+  tt <- rbind(
+    c("Variable", paste0(title_text, "  |  OR (95% CI)"), "p-value"),
+    cbind(
+      as.character(results_table$Variable),
+      sprintf("%.2f (%.2f\u2013%.2f)", or_col, lo_col, hi_col),
+      as.character(pval_col)
+    )
+  )
+
+  jpeg(paste0("figures/", filename), width = 9, height = 5.5, units = "in", res = 400)
+
+  forestplot(
+    labeltext  = tt,
+    mean       = c(NA, or_col),
+    lower      = c(NA, lo_col),
+    upper      = c(NA, hi_col),
+    zero       = 1,
+    xlog       = TRUE,
+    boxsize    = 0.22,
+    col        = fpColors(box = "#4575b4", lines = "#4575b4", zero = "grey40"),
+    xlab       = "Odds Ratio (log scale)",
+    align      = c("l", "l", "l"),
+    colgap     = unit(2, "mm"),
+    graphwidth = unit(35, "mm"),
+    lwd.zero   = 2, lwd.xaxis = 1.5, lwd.ci = 1.2,
+    txt_gp     = fpTxtGp(label = gpar(cex = 0.85),
+                          ticks = gpar(cex = 0.8),
+                          xlab  = gpar(cex = 0.9))
+  )
+
+  grid.text(
+    "Ref: BMI=Normal/Underweight | Smoking=Non-smoker | Medication=No medication | Studies=trend per level",
+    x = unit(0.01, "npc"), y = unit(0.01, "npc"),
+    just = "left",
+    gp   = gpar(fontsize = 7, col = "grey40")
+  )
+
+  dev.off()
+  cat("Guardat:", filename, "\n")
+}
+
+# Generar els 3 plots individuals
+plot_forest(
+  results_table$`OR_High diversity vs Low diversity`,
+  results_table$`CI_lower_High diversity vs Low diversity`,
+  results_table$`CI_upper_High diversity vs Low diversity`,
+  results_table$`p_value_High diversity vs Low diversity`,
+  "High diversity vs Low diversity",
+  "4_forestplot_HI_vs_LO.jpeg"
+)
+
+plot_forest(
+  results_table$`OR_High diversity vs Intermediate diversity`,
+  results_table$`CI_lower_High diversity vs Intermediate diversity`,
+  results_table$`CI_upper_High diversity vs Intermediate diversity`,
+  results_table$`p_value_High diversity vs Intermediate diversity`,
+  "High diversity vs Intermediate diversity",
+  "4_forestplot_HI_vs_INT.jpeg"
+)
+
+plot_forest(
+  results_table$`OR_Low diversity vs Intermediate diversity`,
+  results_table$`CI_lower_Low diversity vs Intermediate diversity`,
+  results_table$`CI_upper_Low diversity vs Intermediate diversity`,
+  results_table$`p_value_Low diversity vs Intermediate diversity`,
+  "Low diversity vs Intermediate diversity",
+  "4_forestplot_LO_vs_INT.jpeg"
+)
+
+```
+
+
+```{r}
+# ── FOREST PLOT COMBINAT ──────────────────────────────────────────────────────
+n <- nrow(results_table)
+
+tabletext_comb <- cbind(
+  Variable  = c("Variable", "",
+                as.character(results_table$Variable)),
+  `Hi vs Lo` = c("High vs Low", "OR (95% CI)  p-value",
+                 paste0(sprintf("%.2f (%.2f\u2013%.2f)",
+                                results_table$`OR_High diversity vs Low diversity`,
+                                results_table$`CI_lower_High diversity vs Low diversity`,
+                                results_table$`CI_upper_High diversity vs Low diversity`),
+                        "  ", results_table$`p_value_High diversity vs Low diversity`)),
+  `Hi vs Int` = c("High vs Interm.", "OR (95% CI)  p-value",
+                  paste0(sprintf("%.2f (%.2f\u2013%.2f)",
+                                 results_table$`OR_High diversity vs Intermediate diversity`,
+                                 results_table$`CI_lower_High diversity vs Intermediate diversity`,
+                                 results_table$`CI_upper_High diversity vs Intermediate diversity`),
+                         "  ", results_table$`p_value_High diversity vs Intermediate diversity`)),
+  `Lo vs Int` = c("Low vs Interm.", "OR (95% CI)  p-value",
+                  paste0(sprintf("%.2f (%.2f\u2013%.2f)",
+                                 results_table$`OR_Low diversity vs Intermediate diversity`,
+                                 results_table$`CI_lower_Low diversity vs Intermediate diversity`,
+                                 results_table$`CI_upper_Low diversity vs Intermediate diversity`),
+                         "  ", results_table$`p_value_Low diversity vs Intermediate diversity`))
+)
+
+
+
+
+jpeg("figures/4_forestplot_combined.jpeg", width = 13, height = 6.5, units = "in", res = 400)
+
+forestplot(
+  labeltext  = tabletext_comb,
+  mean  = rbind(NA, NA,
+                cbind(results_table$`OR_High diversity vs Low diversity`,
+                      results_table$`OR_High diversity vs Intermediate diversity`,
+                      results_table$`OR_Low diversity vs Intermediate diversity`)),
+  lower = rbind(NA, NA,
+                cbind(results_table$`CI_lower_High diversity vs Low diversity`,
+                      results_table$`CI_lower_High diversity vs Intermediate diversity`,
+                      results_table$`CI_lower_Low diversity vs Intermediate diversity`)),
+  upper = rbind(NA, NA,
+                cbind(results_table$`CI_upper_High diversity vs Low diversity`,
+                      results_table$`CI_upper_High diversity vs Intermediate diversity`,
+                      results_table$`CI_upper_Low diversity vs Intermediate diversity`)),
+  is.summary = c(TRUE, TRUE, rep(FALSE, n)),
+  zero       = 1,
+  xlog       = TRUE,
+  boxsize    = 0.2,
+  col        = fpColors(box   = c("#a39dbf","#D9AD29FF","salmon3"),
+                        lines = c("#a39dbf","#D9AD29FF","salmon3")),
+  xlab       = "Odds Ratio (log scale)",
+  align      = c("l", "l", "l", "l"),
+  colgap     = unit(2, "mm"),
+  graphwidth = unit(60, "mm"),
+  lwd.zero   = 2, lwd.xaxis = 1.5, lwd.ci = 1.2,
+  legend     = c("High vs Low", "High vs Interm.", "Low vs Interm."),
+  txt_gp     = fpTxtGp(label  = gpar(cex = 0.82),
+                        ticks  = gpar(cex = 0.8),
+                        xlab   = gpar(cex = 0.9),
+                        legend = gpar(cex = 0.85))
+)
+
+grid.text(
+  "Ref: BMI=Normal/Underweight | Smoking=Non-smoker | Medication=No medication | Studies=trend per level",
+  x = unit(0.01, "npc"), y = unit(0.01, "npc"),
+  just = "left",
+  gp   = gpar(fontsize = 7, col = "grey40")
+)
+
+dev.off()
+cat("Guardat: 4_forestplot_combined.jpeg\n")
+```
+
+```{r}
+
+```
+
+
+
+
+
+## 2.3 FOREST PLOT Modificat 1 - ELIMINAR
+
+```{r}
+# ── PREPARACIÓ DE DADES ────────────────────────────────────────────────────────
+data_sample_forest <- data_sample_sel[,c("Cluster_aju","bmi","Studies",  
+                                         "Digestive_disease_rv24","HTA_rv24",
+                                         "phyA_mets_week_rv","smoking_habit_rv",
+                                         "med_category","diet_score_weighted")]
+
+# Cluster_aju és factor
+data_sample_forest$Cluster_aju <- as.factor(data_sample_forest$Cluster_aju)
+
+# 1. ORDENAR CATEGORIES DE MENOR A MAJOR ──────────────────────────────────────
+data_sample_forest$bmi <- factor(data_sample_forest$bmi, 
+                                  levels = c("Normal/Underweight", "Overweight", "Obesity"))
+
+data_sample_forest$smoking_habit_rv <- factor(data_sample_forest$smoking_habit_rv,
+                                               levels = c("non smoker", 
+                                                          "ex-smoker", 
+                                                          "smoker"))
+
+data_sample_forest$med_category <- factor(data_sample_forest$med_category,
+                                           levels = c("No medication",
+                                                      "Non-antibiotic medication",
+                                                      "Antibiotics"))
+
+# 2. STUDIES COM A TREND (variable ordinal) ───────────────────────────────────
+data_sample_forest$Studies_trend <- as.numeric(factor(
+  data_sample_forest$Studies,
+  levels = c("No education",
+             "Primary studies",
+             "Secondary studies",
+             "Professional education",
+             "Sixth Form",
+             "University studies"),
+  ordered = TRUE
+))
+
+# 3. ESCALAR VARIABLES CONTÍNUES PER 1SD ──────────────────────────────────────
+data_sample_forest$phyA_mets_week_rv <- data_sample_forest$phyA_mets_week_rv / 
+  sd(data_sample_forest$phyA_mets_week_rv, na.rm = TRUE)
+
+data_sample_forest$diet_score_weighted <- data_sample_forest$diet_score_weighted / 
+  sd(data_sample_forest$diet_score_weighted, na.rm = TRUE)
+
+# Relevel referències
+data_sample_forest$bmi <- relevel(data_sample_forest$bmi, ref = "Normal/Underweight")
+data_sample_forest$med_category <- relevel(data_sample_forest$med_category, 
+                                            ref = "No medication")
+data_sample_forest$smoking_habit_rv <- relevel(data_sample_forest$smoking_habit_rv, 
+                                                ref = "non smoker")
+
+# Variables d'interès (Studies_trend en lloc de Studies)
+vars <- c("bmi", 
+          "Digestive_disease_rv24", "HTA_rv24", "phyA_mets_week_rv",
+          "smoking_habit_rv", "diet_score_weighted", "med_category",
+          "Studies_trend")
+
+# ── FUNCIÓ OR ─────────────────────────────────────────────────────────────────
+get_or_table <- function(data, cluster1, cluster2) {
+  df <- data %>% 
+    filter(Cluster_aju %in% c(cluster1, cluster2)) %>%
+    mutate(Cluster_bin = ifelse(Cluster_aju == cluster2, 1, 0))
+
+  formula <- as.formula(paste("Cluster_bin ~", paste(vars, collapse = " + ")))
+  model <- glm(formula, data = df, family = binomial)
+
+  OR <- exp(coef(model))
+  CI <- exp(confint(model))
+  pvals <- summary(model)$coefficients[, 4]
+
+  out <- data.frame(
+    Variable = names(OR),
+    OR = round(OR, 2),
+    CI_lower = round(CI[, 1], 2),
+    CI_upper = round(CI[, 2], 2),
+    p_value = round(pvals, 4),
+    Comparison = paste0("Cluster ", cluster1, " vs ", cluster2)
+  )
+  return(out[-1, ])
+}
+
+# ── CALCUL ORs ────────────────────────────────────────────────────────────────
+or_1_vs_2 <- get_or_table(data_sample_forest, "1", "2")
+or_1_vs_3 <- get_or_table(data_sample_forest, "1", "3")
+or_2_vs_3 <- get_or_table(data_sample_forest, "2", "3")
+final_or_table <- bind_rows(or_1_vs_2, or_1_vs_3, or_2_vs_3)
+
+# Eliminar categories de referència i rares
+final_or_table_sel <- final_or_table[!final_or_table$Variable %in% 
+                                       c( "StudiesNo education"), ]
+
+# ── PIVOT I ORDENACIÓ ─────────────────────────────────────────────────────────
+results_table <- final_or_table_sel %>% 
+  dplyr::select(Variable, OR, CI_lower, CI_upper, Comparison, p_value) %>% 
+  tidyr::pivot_wider(names_from = Comparison, 
+                     values_from = c(OR, CI_lower, CI_upper, p_value)) %>% 
+  arrange(Variable)
+
+# Ordenar categories de menor a major
+ordre_manual <- c(
+  "bmiOverweight", "bmiObesity",
+  "Studies_trend",
+  "Digestive_disease_rv24Yes",
+  "HTA_rv24Yes",
+  "phyA_mets_week_rv",
+  "diet_score_weighted",
+  "smoking_habit_rvex-smoker", "smoking_habit_rvsmoker",
+  "med_categoryNon-antibiotic medication", "med_categoryAntibiotics"
+)
+
+results_table$Variable <- factor(results_table$Variable, levels = ordre_manual)
+results_table <- results_table %>% arrange(Variable)
+
+# Rename variables
+results_table$Variable <- c(
+  "BMI-Overweight", "BMI-Obesity",
+  "Studies (trend)",
+  "Digestive disease",
+  "Hypertension",
+  "Physical activity (1SD)",
+  "Diet score (1SD)",
+  "Smoking-Ex-smoker", "Smoking-Current smoker",
+  "Medication-Non-antibiotic", "Medication-Antibiotics"
+)
+
+# ── FORMAT P-VALUES ───────────────────────────────────────────────────────────
+format_pval <- function(col) {
+  paste0(
+    sprintf("%.3f", col),
+    case_when(
+      col < 0.001 ~ "***",
+      col < 0.01  ~ "**",
+      col < 0.05  ~ "*",
+      TRUE ~ ""
+    )
+  )
+}
+
+results_table <- results_table %>%
+  mutate(
+    `p_value_Cluster 1 vs 2` = format_pval(`p_value_Cluster 1 vs 2`),
+    `p_value_Cluster 1 vs 3` = format_pval(`p_value_Cluster 1 vs 3`),
+    `p_value_Cluster 2 vs 3` = format_pval(`p_value_Cluster 2 vs 3`)
+  ) %>%
+  mutate(across(where(is.character),
+                ~ str_replace_all(., "^0\\.000\\*\\*\\*$", "<0.001***")))
+```
+
+
+
+```{r}
+## OPCIO 1
+# ── PLOT A: FOREST PLOT COMBINAT (3 clusters junts) ───────────────────────────
+tabletext <- cbind(
+  Variable = c("Variable", as.character(results_table$Variable)),
+  `Cluster 1 vs 2` = c("Cluster 1 vs 2", sprintf("%.2f (%.2f–%.2f)", 
+                        results_table$`OR_Cluster 1 vs 2`,
+                        results_table$`CI_lower_Cluster 1 vs 2`,
+                        results_table$`CI_upper_Cluster 1 vs 2`)),
+  `Cluster 1 vs 3` = c("Cluster 1 vs 3", sprintf("%.2f (%.2f–%.2f)",
+                        results_table$`OR_Cluster 1 vs 3`,
+                        results_table$`CI_lower_Cluster 1 vs 3`,
+                        results_table$`CI_upper_Cluster 1 vs 3`)),
+  `Cluster 2 vs 3` = c("Cluster 2 vs 3", sprintf("%.2f (%.2f–%.2f)",
+                        results_table$`OR_Cluster 2 vs 3`,
+                        results_table$`CI_lower_Cluster 2 vs 3`,
+                        results_table$`CI_upper_Cluster 2 vs 3`))
+)
+```
+
+
+```{r}
+
+# OPCIO 2
+# Prepara el text (llegenda esquerra) del plot - amb estrelles
+tabletext <- cbind(
+  Variable = c("Variable", "", as.character(results_table$Variable)),
+  `Cluster 1 vs 2` = c("Cluster 1 vs 2", "OR (95% CI) p-value", paste0(
+                        sprintf("%.2f (%.2f–%.2f)", 
+                        results_table$`OR_Cluster 1 vs 2`,
+                        results_table$`CI_lower_Cluster 1 vs 2`,
+                        results_table$`CI_upper_Cluster 1 vs 2`),
+                        " ", results_table$`p_value_Cluster 1 vs 2`)),
+  `Cluster 1 vs 3` = c("Cluster 1 vs 3", "OR (95% CI) p-value", paste0(
+                        sprintf("%.2f (%.2f–%.2f)",
+                        results_table$`OR_Cluster 1 vs 3`,
+                        results_table$`CI_lower_Cluster 1 vs 3`,
+                        results_table$`CI_upper_Cluster 1 vs 3`),
+                        " ", results_table$`p_value_Cluster 1 vs 3`)),
+  `Cluster 2 vs 3` = c("Cluster 2 vs 3", "OR (95% CI) p-value", paste0(
+                        sprintf("%.2f (%.2f–%.2f)",
+                        results_table$`OR_Cluster 2 vs 3`,
+                        results_table$`CI_lower_Cluster 2 vs 3`,
+                        results_table$`CI_upper_Cluster 2 vs 3`),
+                        " ", results_table$`p_value_Cluster 2 vs 3`))
+)
+```
+
+```{r}
+library(forestplot)
+
+forestplot_modif <- forestplot(
+  labeltext = tabletext,
+  mean  = rbind(NA, NA, cbind(results_table$`OR_Cluster 1 vs 2`,
+                               results_table$`OR_Cluster 1 vs 3`,
+                               results_table$`OR_Cluster 2 vs 3`)),
+  lower = rbind(NA, NA, cbind(results_table$`CI_lower_Cluster 1 vs 2`,
+                               results_table$`CI_lower_Cluster 1 vs 3`,
+                               results_table$`CI_lower_Cluster 2 vs 3`)),
+  upper = rbind(NA, NA, cbind(results_table$`CI_upper_Cluster 1 vs 2`,
+                               results_table$`CI_upper_Cluster 1 vs 3`,
+                               results_table$`CI_upper_Cluster 2 vs 3`)),
+  is.summary = c(TRUE, TRUE, rep(FALSE, nrow(results_table))),
+  zero = 1,
+  xlog = TRUE,
+  boxsize = 0.2,
+  col = fpColors(box   = c("#a39dbf", "#D9AD29FF", "salmon3"),
+                 lines = c("#a39dbf", "#D9AD29FF", "salmon3")),
+  xlab = "Odds Ratio (log scale)",
+  align = c("l", "l", "l", "l"),
+  colgap = unit(2, "mm"),
+  graphwidth = unit(70, "mm"),
+  lwd.zero = 2, lwd.xaxis = 1.5, lwd.ci = 1.2,
+  legend = c("Cluster 1 vs 2", "Cluster 1 vs 3", "Cluster 2 vs 3")
+)
+
+
+forestplot_modif
+
+
+jpeg("figures/2_forestplot_combined.jpeg", width=11, height=6, units="in", res=400)
+forestplot_modif
+dev.off()
+```
+
+
+
+```{r}
+# ── PLOT B: HEATMAP D'ORs ─────────────────────────────────────────────────────
+library(ggplot2)
+library(reshape2)
+
+# Preparar dades per heatmap
+heatmap_data <- data.frame(
+  Variable = rep(results_table$Variable, 3),
+  Comparison = c(
+    rep("Cluster 1 vs 2", nrow(results_table)),
+    rep("Cluster 1 vs 3", nrow(results_table)),
+    rep("Cluster 2 vs 3", nrow(results_table))
+  ),
+  OR = c(results_table$`OR_Cluster 1 vs 2`,
+         results_table$`OR_Cluster 1 vs 3`,
+         results_table$`OR_Cluster 2 vs 3`),
+  p_value = c(as.numeric(gsub("[^0-9.]", "", results_table$`p_value_Cluster 1 vs 2`)),
+              as.numeric(gsub("[^0-9.]", "", results_table$`p_value_Cluster 1 vs 3`)),
+              as.numeric(gsub("[^0-9.]", "", results_table$`p_value_Cluster 2 vs 3`)))
+) %>%
+  mutate(
+    log_OR = log(OR),
+    Significant = ifelse(p_value < 0.05, "*", ""),
+    Variable = factor(Variable, levels = rev(results_table$Variable))
+  )
+
+p_heatmap <- ggplot(heatmap_data, aes(x = Comparison, y = Variable, fill = log_OR)) +
+  geom_tile(color = "white", linewidth = 0.5) +
+  geom_text(aes(label = paste0(round(OR, 2), Significant)), 
+            size = 3.5, color = "black") +
+  scale_fill_gradient2(low = "#4575b4", mid = "white", high = "#d73027",
+                       midpoint = 0,
+                       name = "log(OR)") +
+  labs(title = "Odds Ratios across cluster comparisons",
+       x = "", y = "") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 11, angle = 0),
+        axis.text.y = element_text(size = 11),
+        plot.title  = element_text(size = 13, face = "bold"),
+        legend.position = "right")
+
+ggsave("figures/4_heatmap_OR.jpeg", p_heatmap, 
+       width = 8, height = 6, dpi = 300)
+
+# ── PLOT C: BUBBLE PLOT ───────────────────────────────────────────────────────
+p_bubble <- ggplot(heatmap_data, 
+                   aes(x = Comparison, y = Variable, 
+                       size = abs(log_OR), 
+                       color = log_OR,
+                       shape = ifelse(p_value < 0.05, "Significant", "NS"))) +
+  geom_point(alpha = 0.85) +
+  scale_size_continuous(range = c(2, 12), name = "|log(OR)|") +
+  scale_color_gradient2(low = "#4575b4", mid = "white", high = "#d73027",
+                        midpoint = 0, name = "log(OR)") +
+  scale_shape_manual(values = c("Significant" = 16, "NS" = 1),
+                     name = "Significance") +
+  labs(title = "Bubble plot of Odds Ratios across cluster comparisons",
+       x = "", y = "") +
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 11),
+        axis.text.y = element_text(size = 11),
+        plot.title  = element_text(size = 13, face = "bold"),
+        legend.position = "right")
+
+ggsave("figures/4_bubble_OR.jpeg", p_bubble,
+       width = 8, height = 6, dpi = 300)
+
+cat("Plots guardats a figures/\n")
+```
+
+# 3 Model multivariant 
+
+de diversitatper cluster (R² stepwise) 
+
+```{r}
+# shannon
+abund_rare<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/0_rarefaction/ps_rarefied_GCAT_BEC_specie.rds")
+
+## ALPHA DIVERSITY
+abund <- t(otu_table(abund_rare))
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+chao1_index <- as.data.frame(chao1_index)
+
+data_sample_forest
+identical(rownames(shannon_index), rownames(data_sample_forest))
+identical(rownames(chao1_index), rownames(data_sample_forest))
+
+data_sample_forest$shannon <- shannon_index$shannon
+data_sample_forest$chao1 <- chao1_index$chao1_index
+```
+
+
+```{r}
+# ── MODEL DIVERSITAT DINS DE CADA CLUSTER (Shannon i Chao1) ───────────────────
+library(relaimpo)
+library(dplyr)
+
+vars_div <- c("bmi", "Studies_trend", "Digestive_disease_rv24",
+              "HTA_rv24", "phyA_mets_week_rv", "smoking_habit_rv",
+              "diet_score_weighted", "med_category", )
+
+# Llista per guardar resultats
+results_diversity <- list()
+
+for (cl in c("High diversity", "Intermediate diversity", "Low diversity")) {
+  for (index in c("shannon", "chao1")) {
+    
+    cat("\n====================================================\n")
+    cat("Cluster:", cl, "| Index:", index, "\n")
+    cat("====================================================\n")
+    
+    # Filtrar directament de data_sample_forest (ja té shannon i chao1)
+    df_cl <- data_sample_forest %>%
+      filter(Cluster_aju == cl)
+    
+    cat("N mostres:", nrow(df_cl), "\n")
+    
+    # Fórmula
+    formula_div <- as.formula(paste(index, "~", paste(vars_div, collapse = " + ")))
+    
+    # Model complet
+    model_div <- lm(formula_div, data = df_cl)
+    r2_global <- summary(model_div)$r.squared
+    cat("R² global:", round(r2_global, 4), "\n")
+    
+    # Stepwise
+    model_step <- step(model_div, direction = "both", trace = 0)
+    r2_step    <- summary(model_step)$r.squared
+    cat("R² model stepwise:", round(r2_step, 4), "\n")
+    
+    cat("Variables seleccionades i coeficients:\n")
+    print(summary(model_step)$coefficients)
+    
+    # Importància relativa
+    vars_step <- names(coef(model_step))[-1]
+    
+    if (length(vars_step) > 1) {
+      cat("Importància relativa (lmg):\n")
+      relimp <- calc.relimp(model_step, type = "lmg")
+      print(relimp@lmg)
+      
+      results_diversity[[paste(cl, index, sep = "_")]] <- data.frame(
+        Cluster        = cl,
+        Index          = index,
+        R2_global      = round(r2_global, 4),
+        R2_stepwise    = round(r2_step, 4),
+        Variable       = names(relimp@lmg),
+        Rel_importance = round(relimp@lmg, 4)
+      )
+      
+    } else if (length(vars_step) == 1) {
+      cat("Només una variable seleccionada\n")
+      
+      results_diversity[[paste(cl, index, sep = "_")]] <- data.frame(
+        Cluster        = cl,
+        Index          = index,
+        R2_global      = round(r2_global, 4),
+        R2_stepwise    = round(r2_step, 4),
+        Variable       = vars_step,
+        Rel_importance = 1.0
+      )
+      
+    } else {
+      cat("Cap variable seleccionada pel model stepwise.\n")
+      
+      results_diversity[[paste(cl, index, sep = "_")]] <- data.frame(
+        Cluster        = cl,
+        Index          = index,
+        R2_global      = round(r2_global, 4),
+        R2_stepwise    = round(r2_step, 4),
+        Variable       = "None",
+        Rel_importance = NA
+      )
+    }
+  }
+}
+
+# ── COMBINAR RESULTATS ────────────────────────────────────────────────────────
+results_diversity_df <- bind_rows(results_diversity)
+print(results_diversity_df)
+
+as.data.frame(results_diversity_df)
+```
+
+
+```{r}
+
+# ── GUARDAR COM XLSX ──────────────────────────────────────────────────────────
+library(openxlsx)
+
+wb <- createWorkbook()
+addWorksheet(wb, "Diversity models")
+
+writeData(wb, sheet = 1,
+          x = "Supplementary Table 9. Relative importance of variables predicting alpha diversity (Shannon and Chao1) within each microbiome cluster. Models were fitted using stepwise linear regression.",
+          startRow = 1)
+
+writeData(wb, sheet = 1, x = results_diversity_df, startRow = 3)
+
+# Estil capçalera
+header_style <- createStyle(textDecoration = "bold", border = "Bottom", halign = "center")
+addStyle(wb, sheet = 1, style = header_style,
+         rows = 3, cols = 1:ncol(results_diversity_df), gridExpand = TRUE)
+
+setColWidths(wb, sheet = 1, cols = 1:ncol(results_diversity_df),
+             widths = c(22, 10, 12, 14, 28, 18))
+
+writeData(wb, sheet = 1,
+          x = "lmg: variance decomposition method. Rel_importance: proportion of R² explained by each variable.",
+          startRow = nrow(results_diversity_df) + 5)
+
+saveWorkbook(wb, "figures/4_SuppTable_diversity_models.xlsx", overwrite = TRUE)
+cat("\nTaula guardada a tables/SuppTable_diversity_models.xlsx\n")
+
+```
+
+
+Què retorna per a cada combinació cluster × índex
+
+====================================================
+Cluster: High diversity | Index: shannon
+====================================================
+R² global: 0.0312
+R² model stepwise: 0.0241
+Variables seleccionades:
+                    Estimate Std. Error t value Pr(>|t|)
+(Intercept)          ...
+smoking_habit_rvsmoker ...
+
+Importància relativa (lmg):
+smoking_habit_rv  0.0241
+
+====================================================
+Cluster: High diversity | Index: chao1
+====================================================
+
+
+
+
+####################
+
+
+```{r}
+# ── MODEL DIVERSITAT DINS DE CADA CLUSTER ─────────────────────────────────────
+library(relaimpo)
+
+# Variables predictores (adapta als teus noms de columna)
+vars_div <- c("bmi", "Studies_trend", "Digestive_disease_rv24",
+              "HTA_rv24", "phyA_mets_week_rv", "smoking_habit_rv",
+              "diet_score_weighted", "med_category")
+
+# Per cada cluster, model lineal amb Shannon com a resposta
+for (cl in c("High diversity", "Intermediate diversity", "Low diversity")) {
+  cat("\n====== Cluster", cl, "======\n")
+  
+  df_cl <- data_sample_forest %>% 
+    filter(Cluster_aju == cl) %>%
+    left_join(cluster_sample[, c("ID", "shannon")], by = "ID")
+  # (adapta 'ID' i 'shannon' als teus noms reals de columna)
+  
+  formula_div <- as.formula(paste("shannon ~", paste(vars_div, collapse = " + ")))
+  
+  model_div <- lm(formula_div, data = df_cl)
+  
+  # R² global
+  cat("R² global:", summary(model_div)$r.squared, "\n")
+  
+  # Stepwise
+  model_step <- step(model_div, direction = "both", trace = 0)
+  cat("Variables seleccionades:\n")
+  print(summary(model_step)$coefficients)
+  
+  # Contribució individual (R² parcial)
+  cat("Importància relativa (lmg):\n")
+  print(calc.relimp(model_step, type = "lmg"))
+}
+```
+
+
+
+
+
+# 3 Ternary plot
+
+
+
+
+```{r}
+install.packages("ggtern")
+library(ggtern)
+library(dplyr)
+
+
+# 1 PREPARACIO DADES
+
+
+data_sample_tern <- cluster_sample[,c("Cluster_aju","bmi","Studies",  "Cardiobascular_disease_rv24" , "Digestive_disease_rv24","HTA_rv24","phyA_mets_week_rv","smoking_habit_rv","med_category","diet_score_weighted")]
+
+
+# Variables d'interès
+vars <- c("bmi", "Studies", "Cardiobascular_disease_rv24",
+          "Digestive_disease_rv24", "HTA_rv24", "phyA_mets_week_rv",
+          "smoking_habit_rv", "diet_score_weighted", "med_category")
+
+# Cluster_aju és factor
+data_sample_tern$Cluster_aju <- as.factor(data_sample_tern$Cluster_aju)
+
+data_sample_tern$Studies <- as.character(data_sample_tern$Studies)
+data_sample_tern$med_category <- as.character(data_sample_tern$med_category)
+
+data_sample_tern$Studies <- relevel(factor(data_sample_tern$Studies), ref = "Primary studies")
+data_sample_tern$med_category <- relevel(factor(data_sample_tern$med_category), ref = "No medication")
+
+
+data_sample_tern$bmi <- as.factor(data_sample_tern$bmi)
+
+
+# rescalar variables numeriques:
+
+
+
+data_sample_tern$phyA_mets_week_rv <- data_sample_tern$phyA_mets_week_rv / sd(data_sample_tern$phyA_mets_week_rv, na.rm = TRUE)
+
+data_sample_tern$diet_score_weighted <- data_sample_tern$diet_score_weighted / sd(data_sample_tern$diet_score_weighted, na.rm = TRUE)
+
+  data_sample_tern
+```
+
+
+
+
+```{r}
+
+# FUNCIO PESOS
+# Funció universal que gestiona correctament tots els casos
+
+
+get_weight <- function(var, df){
+  
+  x <- df[[var]]
+  
+  # 1) NUMÈRIQUES
+  if (is.numeric(x)) {
+    out <- df %>% 
+      group_by(Cluster_aju) %>% 
+      summarise(weight = mean(.data[[var]], na.rm = TRUE)) %>% 
+      mutate(Variable = var,
+             Level = "numeric_value")
+    return(out)
+  }
+  
+  # 2) CATEGORIES --> BINÀRIES
+  if (is.factor(x) && nlevels(x) == 2) {
+    lev <- levels(x)[2]   # agafem el nivell "positiu"
+    
+    out <- df %>%
+      group_by(Cluster_aju) %>%
+      summarise(weight = mean(.data[[var]] == lev, na.rm = TRUE)) %>%
+      mutate(Variable = var,
+             Level = lev)
+    return(out)
+  }
+  
+  # 3) CATEGORIES MULTINIVELL (com BMI)
+  if (is.factor(x) && nlevels(x) > 2) {
+    out <- df %>%
+      group_by(Cluster_aju, !!sym(var)) %>%
+      summarise(weight = n(), .groups="drop") %>%
+      group_by(Cluster_aju) %>%
+      mutate(weight = weight / sum(weight)) %>%   # proporció dins del clúster
+      rename(Level = !!sym(var)) %>%
+      mutate(Variable = var)
+    return(out)
+  }
+  
+  stop(paste("Variable type not supported:", var))
+}
+```
+
+
+
+```{r}
+
+
+# 3 Crear els pesos per totes les variables
+weights <- bind_rows(lapply(vars, get_weight, df=data_sample_tern))
+
+
+
+# 4  Convertir a format ternari
+
+weights_wide <- weights %>%
+  pivot_wider(names_from = Cluster_aju, values_from = weight, values_fill = 0) %>%
+  rename(C1 = `1`, C2 = `2`, C3 = `3`) %>%
+  mutate(total = C1 + C2 + C3,
+         C1 = C1/total,
+         C2 = C2/total,
+         C3 = C3/total)
+
+weights_wide
+
+
+
+weights_wide <- weights_wide[!weights_wide$Level %in% c("Underweight", "No education"),]
+
+
+
+head(weights_wide, 10)
+
+
+
+
+# re escalar:
+
+
+# lof transformacio
+
+weights_lr <- weights_wide %>%
+  mutate(
+    C1 = log(C1 + 1e-6),
+    C2 = log(C2 + 1e-6),
+    C3 = log(C3 + 1e-6)
+  ) %>%
+  mutate(
+    C1 = C1 - min(C1,C2,C3),
+    C2 = C2 - min(C1,C2,C3),
+    C3 = C3 - min(C1,C2,C3)
+  ) %>%
+  mutate(
+    total = C1+C2+C3,
+    C1 = C1/total,
+    C2 = C2/total,
+    C3 = C3/total
+  )
+```
+
+
+
+
+```{r}
+
+#5 Plot ternari (punt = nivell de variable)
+
+colors <- c(  "#a39dbf", "#D9AD29FF","salmon3" ,"lightgrey", "darkseagreen", "#E37E00FF" )
+
+colors <- c(
+  "#a39dbf",   # lilac (original)
+  "#D9AD29FF",   # mustard yellow (original)
+  "salmon3",   # salmon3 equivalent
+  "#D3D3D3",   # light grey (original)
+  "#8FBC8F",   # darkseagreen (original)
+  "#E37E00",   # burnt orange (original)
+  "#7E78A6",   # deeper lilac
+  "#B4CDA1",   # lighter green pastel
+  "#F2C87A"    # pastel yellow-orange
+)
+
+
+jpeg(paste0("figures/4_ternary_plot_clusters.jpeg"),width=8,height=5,units="in",res=400)
+ggtern(data = weights_lr,
+       aes(x = C2, y = C3, z = C1,
+           color = Variable, label = Level)) +
+  geom_point(size = 4) +
+  geom_text(vjust = 0, size = 5) +
+  theme_bw() +
+  labs(
+    title = "Weights of variable levels across clusters",
+    T = "Cluster 3",
+    L = "Cluster 2",
+    R = "Cluster 1"
+  ) +
+  scale_color_manual(values = colors)
+dev.off()
+
+
+```
+
+
+
+
+# 4  Asseciacio cluster - variables per component principal
+
+Calcula PCA per cada cluster i extreu PC1 i PC2.
+Calcula mitjana CP1, CP2 i CP_mean per clúster.
+Uneix els components amb metadades.
+Calcula correlacions Pearson amb variables numèriques.
+Fa t-test per variables categòriques.
+Ajusta una regressió lineal per CP_mean i mostra la contribució relativa (R² parcial) de cada variable.
+Calcula correlacions per clúster.
+
+
+
+```{r}
+
+# 0 DADES
+
+# Suposicions:
+# df_meta: dataframe amb metadades (Sample, Cluster, BMI, Age, Glucose, Cholesterol, Sex, Smoking, ...)
+# microbiome_df: dataframe amb abundàncies (files = mostres, columnes = taxa)
+# Les files de df_meta i microbiome_df s'han d'alinear per mostra
+
+
+
+data_sample_sel <- cluster_sample[,c("Sex", "Age","Cluster_aju","bmi","Studies",    "Exposome_urbanization",  "Ethnicity","Cardiobascular_disease_rv24" , "Digestive_disease_rv24" , "Diabetes_rv24" , "Autoimmune_diseases_rv24" ,"Respiratory_diseases_rv24",  "cancer_rv24","HTA_rv24","Hypercholesterolemia_rv24",  "phyA_mets_week_rv",  "Sedentarisme_laborable_tiempo_fw" , "diet_score_weighted", "Alcohol_consumption" , "smoking_habit_rv", "Breast_disease_rv24",  "antibiotics" , "last_week_prebiotic", "last_week_probiotic", "med_category","unheatlhy_score", "GMHI_score", "chalson_score")]
+
+table(identical(rownames(data_sample_sel), rownames(clr_species)))
+
+df_PCA <- cbind(data_sample_sel, clr_species)
+
+
+
+df_PCA$Cluster_aju
+```
+
+
+
+```{r}
+# 1 calcul COMPONENTS PRINCIPALS
+
+
+
+# Suposem que 'Cluster' és la columna amb el cluster assignat
+clusters <- unique(data_sample_sel$Cluster_aju)
+
+# Dataframe buit per guardar resultats
+pca_results <- data.frame()
+
+for (cl in clusters) {
+  
+  # Seleccionem les mostres del cluster
+  idx <- which(data_sample_sel$Cluster_aju == cl)
+  cluster_microbiome <- clr_species[idx, ]
+  
+  # Fer PCA (centrat i escalat)
+  pca <- prcomp(cluster_microbiome, center = TRUE, scale. = TRUE)
+  
+  # Extreure PC1 i PC2
+  pcs <- data.frame(PC1 = pca$x[,1],
+                    PC2 = pca$x[,2],
+                    Cluster_aju = cl,
+                    Sample = rownames(cluster_microbiome))
+  
+  # Afegir al dataframe final
+  pca_results <- rbind(pca_results, pcs)
+}
+
+# Afegir PC_mean
+pca_results <- pca_results %>%
+  mutate(PC_mean = (PC1 + PC2)/2)
+
+
+
+
+
+
+```
+```{r}
+
+# Variables numèriques (Pearson)
+
+cluster_sample_sel$SampleID <- rownames(cluster_sample_sel)
+
+
+
+
+# Variables numèriques (Pearson)
+numeric_vars <- c("Age", "phyA_mets_week_rv",  "Sedentarisme_laborable_tiempo_fw" , "diet_score_weighted", "unheatlhy_score", "GMHI_score", "chalson_score")
+
+# Combinar dades de PCA amb metadata
+merged_df <- merge(pca_results, cluster_sample_sel, by.x = "Sample", by.y = "SampleID")
+
+clusters <- unique(merged_df$Cluster_aju.x)
+
+for (cl in clusters) {
+  cat("\n--- Cluster", cl, "---\n")
+  
+  # Seleccionem les mostres del cluster
+  cluster_data <- merged_df[merged_df$Cluster_aju.x == cl, ]
+  
+  for (var in numeric_vars) {
+    cor_test <- cor.test(cluster_data$PC_mean, cluster_data[[var]])
+    cat(var, ": r =", round(cor_test$estimate,2), ", p =", round(cor_test$p.value,3), "\n")
+  }
+}
+
+
+
+
+# Dataframe buit per guardar els resultats
+cor_results <- data.frame(Cluster = character(),
+                          Variable = character(),
+                          r = numeric(),
+                          p_value = numeric(),
+                          stringsAsFactors = FALSE)
+
+for (cl in clusters) {
+  cluster_data <- merged_df[merged_df$Cluster_aju.x == cl, ]
+  
+  for (var in numeric_vars) {
+    cor_test <- cor.test(cluster_data$PC_mean, cluster_data[[var]])
+    
+    # Afegir fila al dataframe
+    cor_results <- rbind(cor_results, data.frame(
+      Cluster = cl,
+      Variable = var,
+      r = round(cor_test$estimate, 2),
+      p_value = round(cor_test$p.value, 3)
+    ))
+  }
+}
+
+# Veure resultats
+
+cor_results
+
+```
+
+
+
+
+```{r}
+# VARIABLES CATEGORIQUES 
+
+categorical_vars <- c("Sex","bmi","Studies",  "Exposome_urbanization",  "Ethnicity","Cardiobascular_disease_rv24" , "Digestive_disease_rv24" , "Diabetes_rv24" , "Autoimmune_diseases_rv24" ,"Respiratory_diseases_rv24",  "cancer_rv24","HTA_rv24","Hypercholesterolemia_rv24",   "Alcohol_consumption" , "smoking_habit_rv", "Breast_disease_rv24",  "antibiotics" , "last_week_prebiotic", "last_week_probiotic", "med_category") # pots afegir més variables categòriques
+
+clusters <- unique(merged_df$Cluster_aju.x)
+
+
+
+
+
+cat_results <- data.frame(Cluster = character(),
+                          Variable = character(),
+                          Test = character(),
+                          Statistic = numeric(),
+                          p_value = numeric(),
+                          stringsAsFactors = FALSE)
+
+for (cl in clusters) {
+  cluster_data <- merged_df[merged_df$Cluster_aju.x == cl, ]
+  
+  for (var in categorical_vars) {
+    n_cat <- length(unique(cluster_data[[var]]))
+    
+    if (n_cat == 2) {
+      t_res <- t.test(PC_mean ~ cluster_data[[var]], data = cluster_data)
+      cat_results <- rbind(cat_results, data.frame(
+        Cluster = cl,
+        Variable = var,
+        Test = "T-test",
+        Statistic = round(t_res$statistic, 2),
+        p_value = round(t_res$p.value, 3)
+      ))
+      
+    } else if (n_cat > 2) {
+      formula <- as.formula(paste("PC_mean ~", var))
+      aov_res <- aov(formula, data = cluster_data)
+      summary_res <- summary(aov_res)
+      p_val <- summary_res[[1]][["Pr(>F)"]][1]
+      
+      cat_results <- rbind(cat_results, data.frame(
+        Cluster = cl,
+        Variable = var,
+        Test = "ANOVA",
+        Statistic = NA,  # no guardem F aquí, només p-value
+        p_value = round(p_val, 3)
+      ))
+      
+    } else {
+      cat_results <- rbind(cat_results, data.frame(
+        Cluster = cl,
+        Variable = var,
+        Test = "No test",
+        Statistic = NA,
+        p_value = NA
+      ))
+    }
+  }
+}
+
+# Veure resultats
+head(cat_results)
+
+
+
+```
+
+
+
+```{r}
+# unio de taules:
+
+
+cor_results$Test <- "Pearson"
+
+# Per cor_results (només té r i p_value)
+cor_results$Statistic_r <- cor_results$r
+cor_results <- cor_results[, c("Cluster", "Variable", "Test", "Statistic_r",  "p_value")]
+
+# Per cat_results (només té Statistic i p_value)
+cat_results$Statistic_r <- cat_results$Statistic
+cat_results <- cat_results[, c("Cluster", "Variable", "Test", "Statistic_r",  "p_value")]
+
+
+all_results <- rbind(cor_results, cat_results)
+
+
+all_results
+
+write.xlsx(all_results, "figures/4_taula_microbiome_PCs_clusters_associations.xlsx")
+```
+
+
+# 5 Linear Discriminant Analyusis (LDA)
+
+Mira el Linear Discriminant Analysis que m’ha suggerit el Claude
+
+Comparacions univariables amb LDA
+
+Recommended Strategy
+1. MANOVA — Tests whether groups differ overall across all variables simultaneously (more powerful than many pairwise univariate tests, controls family-wise error).
+2. Discriminant Analysis (LDA) — After MANOVA, LDA reveals which variables drive group separation and gives you the 3→2 dimension reduction you need for plotting.
+3. Visualization — Plot LDA scores (LD1 vs LD2) colored by group, with loading arrows showing variable contributions (like a biplot).
+4. Post-hoc — Bonferroni/FDR-corrected univariate ANOVAs to pinpoint individual variables, ranked by discriminant loadings.
+
+
+```{r}
+# ── 1. PREPARACIÓ DE DADES PER LDA ───────────────────────────────────────────
+library(tidyverse)
+library(MASS)
+library(ggplot2)
+library(ggrepel)
+library(patchwork)
+
+df_lda <- data_sample_forest %>%
+  dplyr::select(Cluster_aju, bmi, Studies_trend,
+                Digestive_disease_rv24, HTA_rv24,
+                phyA_mets_week_rv, smoking_habit_rv,
+                diet_score_weighted, med_category) %>%
+  na.omit()
+
+# ── 2. CODIFICACIÓ NUMÈRICA ORDENADA (en lloc de dummies) ────────────────────
+# Smoking: non smoker=-1, ex-smoker=0.5, smoker=1
+df_lda$smoking_num <- case_when(
+  df_lda$smoking_habit_rv == "non smoker" ~ -1,
+  df_lda$smoking_habit_rv == "ex-smoker"  ~  0.5,
+  df_lda$smoking_habit_rv == "smoker"     ~  1
+)
+
+# BMI: Normal=-1, Overweight=0.5, Obesity=1
+df_lda$bmi_num <- case_when(
+  df_lda$bmi == "Normal / Underweight" ~ -1,
+  df_lda$bmi == "Overweight"         ~  0.5,
+  df_lda$bmi == "Obese"            ~  1
+)
+
+# Medication: No medication=-1, Non-antibiotic=0.5, Antibiotics=1
+df_lda$med_num <- case_when(
+  df_lda$med_category == "No medication"           ~ -1,
+  df_lda$med_category == "Non-antibiotic medication" ~  0.5,
+  df_lda$med_category == "Antibiotics"             ~  1
+)
+
+# Variables binàries: No=-1, Yes=1
+df_lda$digestive_num <- ifelse(df_lda$Digestive_disease_rv24 == "Yes",  1, -1)
+df_lda$hta_num       <- ifelse(df_lda$HTA_rv24 == "Yes",  1, -1)
+
+# ── 3. DATASET FINAL PER LDA ─────────────────────────────────────────────────
+df_lda_final <- df_lda %>%
+  dplyr::select(
+    Cluster_aju,
+    smoking_num,
+    bmi_num,
+    med_num,
+    digestive_num,
+    hta_num,
+    Studies_trend,
+    phyA_mets_week_rv,
+    diet_score_weighted
+  )
+
+# Escalar variables contínues (les ordinals ja estan en escala [-1, 1])
+df_lda_final$Studies_trend      <- scale(df_lda_final$Studies_trend)[,1]
+df_lda_final$phyA_mets_week_rv  <- scale(df_lda_final$phyA_mets_week_rv)[,1]
+df_lda_final$diet_score_weighted <- scale(df_lda_final$diet_score_weighted)[,1]
+
+cat("Dimensions:", dim(df_lda_final), "\n")
+cat("Variables:", names(df_lda_final)[-1], "\n")
+table(df_lda_final$Cluster_aju)
+
+
+# ── 4. MANOVA ─────────────────────────────────────────────────────────────────
+cat("\n====== MANOVA ======\n")
+feature_cols <- setdiff(names(df_lda_final), "Cluster_aju")
+Y   <- as.matrix(df_lda_final[, feature_cols])
+man <- manova(Y ~ Cluster_aju, data = df_lda_final)
+print(summary(man, test = "Wilks"))
+print(summary(man, test = "Pillai"))
+
+
+# ── 5. LDA AMB ROTACIÓ ÒPTIMA ─────────────────────────────────────────────────
+cat("\n====== LDA ======\n")
+
+lda_fit  <- lda(Cluster_aju ~ ., data = df_lda_final, CV = FALSE)
+lda_pred <- predict(lda_fit)
+
+# Variança explicada
+prop_var <- lda_fit$svd^2 / sum(lda_fit$svd^2) * 100
+cat(sprintf("LD1: %.1f%% | LD2: %.1f%% de variança entre grups\n",
+            prop_var[1], prop_var[2]))
+
+# Scores LDA
+lda_df <- data.frame(
+  Cluster = df_lda_final$Cluster_aju,
+  LD1     = lda_pred$x[, 1],
+  LD2     = lda_pred$x[, 2]
+)
+
+# Loadings ordenats per LD1
+loadings_df <- as.data.frame(lda_fit$scaling) %>%
+  rownames_to_column("Variable") %>%
+  arrange(desc(abs(LD1)))
+
+# Renombrar variables per llegibilitat
+loadings_df$Variable <- dplyr::recode(loadings_df$Variable,
+  "smoking_num"         = "Smoking",
+  "bmi_num"             = "BMI",
+  "med_num"             = "Medication",
+  "digestive_num"       = "Digestive disease",
+  "hta_num"             = "Hypertension",
+  "Studies_trend"       = "Educational level",
+  "phyA_mets_week_rv"   = "Physical activity",
+  "diet_score_weighted" = "Diet score"
+)
+
+cat("\nDiscriminant Loadings:\n")
+print(loadings_df)
+
+# Accuracy
+conf_matrix <- table(Predicted = lda_pred$class,
+                     Actual    = df_lda_final$Cluster_aju)
+accuracy <- sum(diag(conf_matrix)) / sum(conf_matrix) * 100
+cat(sprintf("\nAccuracy de classificació: %.1f%%\n", accuracy))
+print(conf_matrix)
+```
+
+
+```{r}
+# ── ROTACIÓ VARIMAX SOBRE ELS LOADINGS LDA ───────────────────────────────────
+library(GPArotation)
+
+# Extreure loadings originals (matriu de scaling)
+loadings_orig <- lda_fit$scaling  # matriu p x 2
+
+# Aplicar rotació Varimax
+rot <- varimax(loadings_orig)
+
+cat("Matriu de rotació:\n")
+print(rot$rotmat)
+
+# Loadings rotats
+loadings_rot <- loadings_orig %*% rot$rotmat
+colnames(loadings_rot) <- c("LD1r", "LD2r")
+
+cat("\nLoadings rotats:\n")
+loadings_rot_df <- as.data.frame(loadings_rot) %>%
+  rownames_to_column("Variable") %>%
+  mutate(Variable = case_when(
+    Variable == "smoking_num"         ~ "Smoking",
+    Variable == "bmi_num"             ~ "BMI",
+    Variable == "med_num"             ~ "Medication",
+    Variable == "digestive_num"       ~ "Digestive disease",
+    Variable == "hta_num"             ~ "Hypertension",
+    Variable == "Studies_trend"       ~ "Educational level",
+    Variable == "phyA_mets_week_rv"   ~ "Physical activity",
+    Variable == "diet_score_weighted" ~ "Diet score",
+    TRUE ~ Variable
+  )) %>%
+  arrange(desc(abs(LD1r)))
+
+print(loadings_rot_df)
+
+# Scores rotats (recalcular aplicant la matriu de rotació als scores originals)
+scores_orig <- lda_pred$x  # matriu n x 2
+scores_rot  <- scores_orig %*% rot$rotmat
+colnames(scores_rot) <- c("LD1r", "LD2r")
+
+# Recalcular variança explicada pels eixos rotats
+# (Varimax redistribueix però conserva la variança total)
+var_LD1r <- var(scores_rot[,1])
+var_LD2r <- var(scores_rot[,2])
+var_total <- var_LD1r + var_LD2r
+prop_var_rot <- c(var_LD1r, var_LD2r) / var_total * 100
+
+cat(sprintf("\nVariança explicada rotada — LD1r: %.1f%% | LD2r: %.1f%%\n",
+            prop_var_rot[1], prop_var_rot[2]))
+
+# Dataset per plots amb scores rotats
+lda_df_rot <- data.frame(
+  Cluster = df_lda_final$Cluster_aju,
+  LD1     = scores_rot[, 1],
+  LD2     = scores_rot[, 2]
+)
+
+
+# ── PLOTS AMB ROTACIÓ ─────────────────────────────────────────────────────────
+colors <- c("High diversity"         = "#a39dbf",
+            "Low diversity"          = "salmon3",
+            "Intermediate diversity" = "#D9AD29FF")
+
+# — Plot 1 rotat: Scatter —
+p1r <- ggplot(lda_df_rot, aes(x = LD1, y = LD2,
+                               color = Cluster, fill = Cluster)) +
+  geom_point(alpha = 0.5, size = 1.8) +
+  stat_ellipse(level = 0.95, linewidth = 1, linetype = "dashed") +
+  stat_ellipse(geom = "polygon", level = 0.95, alpha = 0.08) +
+  scale_color_manual(values = colors) +
+  scale_fill_manual(values  = colors) +
+  labs(
+    title = "LDA (Varimax rotation) — Cluster Separation",
+    x     = sprintf("LD1r (%.1f%%)", prop_var_rot[1]),
+    y     = sprintf("LD2r (%.1f%%)", prop_var_rot[2]),
+    color = "Cluster", fill = "Cluster"
+  ) +
+  geom_hline(yintercept = 0, color = "grey80", linewidth = 0.4) +
+  geom_vline(xintercept = 0, color = "grey80", linewidth = 0.4) +
+  theme_classic() +
+  theme(axis.text       = element_text(size = 11),
+        axis.title      = element_text(size = 12),
+        plot.title      = element_text(size = 13, face = "bold"),
+        legend.position = "bottom")
+```
+
+
+```{r}
+# — Plot 2 rotat: Biplot —
+scale_factor_r <- max(abs(lda_df_rot[, c("LD1","LD2")])) * 0.5 /
+                  max(abs(loadings_rot))
+
+arrows_rot_df <- loadings_rot_df %>%
+  mutate(LD1_scaled = LD1r * scale_factor_r,
+         LD2_scaled = LD2r * scale_factor_r)
+
+
+# Calcular centroides
+centroids <- lda_df_rot %>%
+  group_by(Cluster) %>%
+  summarise(LD1 = mean(LD1), LD2 = mean(LD2), .groups = "drop")
+
+# Escalar fletxes
+scale_factor_r <- max(abs(lda_df_rot[, c("LD1","LD2")])) * 0.5 /
+                  max(abs(loadings_rot))
+
+arrows_rot_df <- loadings_rot_df %>%
+  mutate(LD1_scaled = LD1r * scale_factor_r,
+         LD2_scaled = LD2r * scale_factor_r)
+
+# ── AJUST MANUAL D'ETIQUETES ──────────────────────────────────────────────────
+# Modifica nudge_x i nudge_y per a cada variable fins que quedin bé
+# Valors positius = mou a la dreta/amunt; negatius = esquerra/avall
+
+label_nudge <- data.frame(
+  Variable = c("Smoking", "BMI", "Medication", "Digestive disease",
+               "Hypertension", "Educational level", 
+               "Physical activity", "Diet score"),
+  nudge_x  = c( 0.0,  0.1,  0.3,  0.2,   # ajusta aquests valors
+                0.2, -0.3, -0.1,  -0.3),
+  nudge_y  = c(-0.2, -0.2,  0.0,  0.15,
+                0.15, 0.0, -0.15,  0.0)
+)
+
+arrows_rot_df <- arrows_rot_df %>%
+  left_join(label_nudge, by = "Variable")
+
+# ── PLOT ──────────────────────────────────────────────────────────────────────
+p2r <- ggplot(lda_df_rot, aes(x = LD1, y = LD2, color = Cluster)) +
+  geom_point(alpha = 0.25, size = 1.5) +
+  
+  stat_ellipse(level = 0.95, linewidth = 1, linetype = "dashed") +
+  #stat_ellipse(geom = "polygon", level = 0.95, alpha = 0.08) +
+  
+  # Fletxes
+  geom_segment(data = arrows_rot_df,
+               aes(x = 0, y = 0,
+                   xend = LD1_scaled,
+                   yend = LD2_scaled),
+               arrow       = arrow(length = unit(0.25, "cm"), type = "closed"),
+               color       = "darkred", linewidth = 0.9,
+               inherit.aes = FALSE) +
+  
+  # Etiquetes amb nudge manual
+  geom_label(data = arrows_rot_df,
+             aes(x     = LD1_scaled * 1.2 + nudge_x,
+                 y     = LD2_scaled * 1.2 + nudge_y,
+                 label = Variable),
+             color         = "darkred",
+             size          = 3.2,
+             label.padding = unit(0.2, "lines"),
+             inherit.aes   = FALSE) +
+  
+  # Centroides sense etiqueta (apareix a la llegenda)
+  geom_point(data = centroids,
+             aes(x = LD1, y = LD2, color = Cluster),
+             shape = 8, size = 3, stroke = 1,
+             inherit.aes = FALSE) +
+  
+  
+  scale_color_manual(values = colors) +
+  labs(
+    title = "LDA Biplot (Varimax rotation) — Variable Loadings",
+    x     = sprintf("LD1r (%.1f%%)", prop_var_rot[1]),
+    y     = sprintf("LD2r (%.1f%%)", prop_var_rot[2]),
+    color = "Cluster"
+  ) +
+  geom_hline(yintercept = 0, color = "grey80", linewidth = 0.4) +
+  geom_vline(xintercept = 0, color = "grey80", linewidth = 0.4) +
+  theme_classic() +
+  theme(axis.text       = element_text(size = 11),
+        axis.title      = element_text(size = 12),
+        plot.title      = element_text(size = 13, face = "bold"),
+        legend.position = "bottom")
+
+p2r
+```
+
+```{r}
+# — Plot 3 rotat: Loadings —
+p3r <- loadings_rot_df %>%
+  pivot_longer(cols      = c(LD1r, LD2r),
+               names_to  = "Component",
+               values_to = "Loading") %>%
+  mutate(Variable = fct_reorder(Variable, abs(Loading), .fun = max)) %>%
+  ggplot(aes(x = Loading, y = Variable, fill = Component)) +
+  geom_col(position = "dodge", alpha = 0.85, width = 0.6) +
+  scale_fill_manual(values = c("LD1r" = "#a39dbf", "LD2r" = "#D9AD29FF")) +
+  geom_vline(xintercept = 0, color = "black", linewidth = 0.5) +
+  labs(title = "Discriminant Loadings (Varimax rotation)",
+       x = "Loading coefficient", y = NULL) +
+  theme_classic() +
+  theme(axis.text  = element_text(size = 11),
+        axis.title = element_text(size = 12),
+        plot.title = element_text(size = 13, face = "bold"))
+
+p3r
+```
+
+
+```{r}
+# — Guardar —
+jpeg("figures/5_LDA_rot_scatter.jpeg",  width = 6, height = 5, units = "in", res = 400)
+p1r; dev.off()
+
+jpeg("figures/5_LDA_rot_biplot.jpeg",   width = 7, height = 5, units = "in", res = 400)
+p2r; dev.off()
+
+jpeg("figures/5_LDA_rot_loadings.jpeg", width = 8, height = 5, units = "in", res = 400)
+p3r; dev.off()
+
+# # — Combinat —
+# combined_rot <- (p1r | p2r) / p3r +
+#   plot_annotation(
+#     title = "LDA (Varimax rotation) — Microbiome Cluster Separation",
+#     theme = theme(plot.title = element_text(size = 15, face = "bold", hjust = 0.5))
+#   )
+# 
+# ggsave("figures/5_LDA_rot_combined.jpeg", combined_rot,
+#        width = 14, height = 10, dpi = 300)
+# 
+# cat("Plots rotats guardats.\n")
+```
+
+
+
+
+
+
+# 5 Linear Discriminant Analyusis (LDA) - ELIMINAR
+
+Mira el Linear Discriminant Analysis que m’ha suggerit el Claude
+
+Comparacions univariables amb LDA
+
+Recommended Strategy
+1. MANOVA — Tests whether groups differ overall across all variables simultaneously (more powerful than many pairwise univariate tests, controls family-wise error).
+2. Discriminant Analysis (LDA) — After MANOVA, LDA reveals which variables drive group separation and gives you the 3→2 dimension reduction you need for plotting.
+3. Visualization — Plot LDA scores (LD1 vs LD2) colored by group, with loading arrows showing variable contributions (like a biplot).
+4. Post-hoc — Bonferroni/FDR-corrected univariate ANOVAs to pinpoint individual variables, ranked by discriminant loadings.
+
+
+
+```{r}
+
+# ── Dependencies ───────────────────────────────────────────────────────────────
+packages <- c("tidyverse", "MASS", "ggplot2", "ggrepel", "fastDummies", "patchwork")
+install.packages(setdiff(packages, rownames(installed.packages())))
+lapply(packages, library, character.only = TRUE)
+
+
+```
+
+## 5.1 PREPARACIÓ DE DADES 
+
+```{r}
+
+# ── 1. PREPARACIÓ DE DADES ────────────────────────────────────────────────────
+# Seleccionar variables significatives (les mateixes que al forest plot)
+# Extreure la taula com a dataframe
+taula_df <- as.data.frame(taula$table_body)
+
+# Veure les columnes disponibles
+names(taula_df)
+
+# Extreure variables amb p-value significatiu
+vars_sig <- taula_df %>%
+  filter(row_type == "label") %>%  # només files de variables (no subcategories)
+  filter(p.value < 0.05) %>%
+  pull(variable)
+
+cat("Variables significatives:\n")
+print(vars_sig)
+
+
+
+
+df_lda <- data_sample_sel[, c("Cluster_aju", vars_sig)]
+df_lda$chalson_score <- NULL
+
+# Eliminar NAs
+df_lda <- na.omit(df_lda)
+
+table(df_lda$Studies)
+```
+
+
+
+```{r}
+
+# Convertir categòriques a dummies-------------------------------------------------------------
+library(fastDummies)
+
+## Detectar automàticament les columnes categòriques
+cat_cols <- names(df_lda)[sapply(df_lda, function(x) is.factor(x) | is.character(x))]
+cat_cols <- cat_cols[cat_cols != "Cluster_aju"]  # excloure la variable outcome
+
+cat("Columnes categòriques detectades:\n")
+print(cat_cols)
+
+## Convertir categòriques a dummies automàticament
+
+df_lda_dummy <- dummy_cols(df_lda,
+                           select_columns = cat_cols,
+                           remove_first_dummy = TRUE,
+                           remove_selected_columns = TRUE)
+
+# Assegurar que Cluster_aju és factor-------------------------------------------------------------
+df_lda_dummy$Cluster_aju <- as.factor(df_lda_dummy$Cluster_aju)
+
+# Escalar variables numèriques
+df_lda_dummy <- df_lda_dummy %>%
+  mutate(across(where(is.numeric), scale))
+
+cat("Dimensions del dataset per LDA:", dim(df_lda_dummy), "\n")
+cat("Variables:", names(df_lda_dummy), "\n")
+```
+
+
+## 5.2 Variables correlacionades
+
+```{r}
+# Regenerar feature_cols
+feature_cols <- setdiff(names(df_lda_dummy), "Cluster_aju")
+
+
+
+# 1. Detectar variables amb variança zero o quasi-zero
+library(caret)
+nzv <- nearZeroVar(df_lda_dummy[, feature_cols], saveMetrics = TRUE)
+print(nzv[nzv$nzv == TRUE, ])
+
+# Eliminar variables amb variança quasi-zero
+cols_to_remove <- rownames(nzv[nzv$nzv == TRUE, ])
+cat("Columnes eliminades per variança quasi-zero:\n")
+print(cols_to_remove)
+
+df_lda_dummy <- df_lda_dummy[, !names(df_lda_dummy) %in% cols_to_remove]
+
+# 2. Detectar correlacions altes entre variables
+feature_cols <- setdiff(names(df_lda_dummy), "Cluster_aju")
+cor_matrix <- cor(df_lda_dummy[, feature_cols], use = "complete.obs")
+high_cor <- findCorrelation(cor_matrix, cutoff = 0.9)
+cat("Columnes eliminades per alta correlació:\n")
+print(feature_cols[high_cor])
+
+
+# Veure correlacions d'antibiotics_Yes amb totes les altres variables
+cor_antibiotics <- cor_matrix["antibiotics_Yes", ]
+cor_antibiotics_sorted <- sort(abs(cor_antibiotics), decreasing = TRUE)
+print(cor_antibiotics_sorted)
+
+
+
+
+df_lda_dummy <- df_lda_dummy[, -which(names(df_lda_dummy) %in% feature_cols[high_cor])]
+
+```
+
+
+## 5.3 MANOVA
+```{r}
+# ── 2. MANOVA ─────────────────────────────────────────────────────────────────
+cat("\n====== MANOVA ======\n")
+feature_cols <- setdiff(names(df_lda_dummy), "Cluster_aju")
+Y <- as.matrix(df_lda_dummy[, feature_cols])
+man <- manova(Y ~ Cluster_aju, data = df_lda_dummy)
+print(summary(man, test = "Wilks"))
+print(summary(man, test = "Pillai"))
+
+```
+
+## 5.3 LDA
+
+```{r}
+# ── 3. LDA ────────────────────────────────────────────────────────────────────
+cat("\n====== LDA ======\n")
+lda_fit <- lda(Cluster_aju ~ ., 
+               data = df_lda_dummy, 
+               CV = FALSE)
+
+lda_pred <- predict(lda_fit)
+
+# Dataframe amb scores LDA
+lda_df <- data.frame(
+  Cluster = df_lda_dummy$Cluster_aju,
+  LD1 = lda_pred$x[, 1],
+  LD2 = lda_pred$x[, 2]
+)
+
+# Variança explicada
+prop_var <- lda_fit$svd^2 / sum(lda_fit$svd^2) * 100
+cat(sprintf("LD1: %.1f%% | LD2: %.1f%% de variança entre grups\n",
+            prop_var[1], prop_var[2]))
+
+# Loadings
+cat("\nDiscriminant Loadings:\n")
+loadings_df <- as.data.frame(lda_fit$scaling) %>%
+  rownames_to_column("Variable") %>%
+  arrange(desc(abs(LD1)))
+print(loadings_df)
+
+# Accuracy de classificació
+conf_matrix <- table(Predicted = lda_pred$class, Actual = df_lda_dummy$Cluster_aju)
+accuracy <- sum(diag(conf_matrix)) / sum(conf_matrix) * 100
+cat(sprintf("\nAccuracy de classificació: %.1f%%\n", accuracy))
+print(conf_matrix)
+```
+
+## 5.4 PLOTS:
+
+```{r}
+# ── 4. PLOTS ──────────────────────────────────────────────────────────────────
+colors <- c("1" = "#a39dbf", "2" = "#D9AD29FF", "3" = "salmon3")
+
+# — Plot 1: LDA scatter amb el·lipses 95% —
+p1 <- ggplot(lda_df, aes(x = LD1, y = LD2, color = Cluster, fill = Cluster)) +
+  geom_point(alpha = 0.6, size = 2) +
+  stat_ellipse(aes(color = Cluster), level = 0.95, 
+               linewidth = 1, linetype = "dashed") +
+  stat_ellipse(aes(fill = Cluster), geom = "polygon", 
+               level = 0.95, alpha = 0.10) +
+  scale_color_manual(values = colors) +
+  scale_fill_manual(values = colors) +
+  labs(
+    title = "LDA — Cluster Separation",
+    x = sprintf("LD1 (%.1f%%)", prop_var[1]),
+    y = sprintf("LD2 (%.1f%%)", prop_var[2]),
+    color = "Cluster", fill = "Cluster"
+  ) +
+  geom_hline(yintercept = 0, color = "grey80", linewidth = 0.4) +
+  geom_vline(xintercept = 0, color = "grey80", linewidth = 0.4) +
+  theme_classic() +
+  theme(axis.text = element_text(size = 12),
+        axis.title = element_text(size = 13),
+        plot.title = element_text(size = 14, face = "bold"))
+
+p1
+
+
+
+
+jpeg(paste0("figures/5_LDA_Cluster Separation.jpeg"),width=6,height=5,units="in",res=400)
+p1
+dev.off()
+```
+
+
+```{r}
+# — Plot 2: Biplot amb arrows de loadings —
+scale_factor <- max(abs(lda_df[, c("LD1","LD2")])) * 0.6 /
+                max(abs(lda_fit$scaling))
+
+arrows_df <- as.data.frame(lda_fit$scaling * scale_factor) %>%
+  rownames_to_column("Variable")
+
+p2 <- ggplot(lda_df, aes(x = LD1, y = LD2, color = Cluster)) +
+  geom_point(alpha = 0.3, size = 1.5) +
+  geom_segment(data = arrows_df,
+               aes(x = 0, y = 0, xend = LD1, yend = LD2),
+               arrow = arrow(length = unit(0.25, "cm"), type = "closed"),
+               color = "darkred", linewidth = 0.9, inherit.aes = FALSE) +
+  geom_label_repel(data = arrows_df,
+                   aes(x = LD1 * 1.15, y = LD2 * 1.15, label = Variable),
+                   color = "darkred", size = 3,
+                   label.padding = unit(0.2, "lines"),
+                   inherit.aes = FALSE) +
+  scale_color_manual(values = colors) +
+  labs(
+    title = "LDA Biplot — Variable Loadings",
+    x = sprintf("LD1 (%.1f%%)", prop_var[1]),
+    y = sprintf("LD2 (%.1f%%)", prop_var[2]),
+    color = "Cluster"
+  ) +
+  geom_hline(yintercept = 0, color = "grey80", linewidth = 0.4) +
+  geom_vline(xintercept = 0, color = "grey80", linewidth = 0.4) +
+  theme_classic() +
+  theme(axis.text = element_text(size = 12),
+        axis.title = element_text(size = 13),
+        plot.title = element_text(size = 14, face = "bold"))
+
+p2
+
+
+
+jpeg(paste0("figures/5_LDA Biplot — Variable Loadings.jpeg"),width=7,height=5,units="in",res=400)
+p2
+dev.off()
+```
+
+
+```{r}
+# — Plot 3: Loadings LD1 i LD2 —
+p3 <- loadings_df %>%
+  pivot_longer(cols = c(LD1, LD2), 
+               names_to = "Component", 
+               values_to = "Loading") %>%
+  mutate(Variable = fct_reorder(Variable, abs(Loading))) %>%
+  ggplot(aes(x = Loading, y = Variable, fill = Component)) +
+  geom_col(position = "dodge", alpha = 0.85) +
+  scale_fill_manual(values = c("LD1" = "#a39dbf", "LD2" = "#D9AD29FF")) +
+  geom_vline(xintercept = 0, color = "black", linewidth = 0.5) +
+  labs(title = "Discriminant Loadings",
+       x = "Loading", y = NULL) +
+  theme_classic() +
+  theme(axis.text = element_text(size = 11),
+        axis.title = element_text(size = 12),
+        plot.title = element_text(size = 14, face = "bold"))
+
+p3
+
+
+jpeg(paste0("figures/5_Discriminant Loadings.jpeg"),width=8,height=5,units="in",res=400)
+p3
+dev.off()
+```
+
+
+```{r}
+# — Combinar plots —
+combined <- (p1 | p2) / p3 +
+  plot_annotation(
+    title = "LDA — Comparació entre clusters de microbioma",
+    theme = theme(plot.title = element_text(size = 16, 
+                                            face = "bold", 
+                                            hjust = 0.5))
+  )
+
+combined
+```
+
+
+```{r}
+# Guardar
+ggsave("figures/5_LDA_clusters.png", combined, 
+       width = 14, height = 10, dpi = 300)
+
+
+
+
+
+```
+
+

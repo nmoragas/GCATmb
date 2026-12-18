@@ -1,0 +1,2618 @@
+---
+title: "2_cluster"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+
+cluster analysis by genus
+
+# Llibreries
+
+```{r include=FALSE}
+library(dplyr)
+library(phyloseq)
+
+library(ggplot2)
+
+library(cluster)
+library(ggpubr )
+library(vegan)
+```
+
+OBJECTIU: K-means clustering utilitzant la distància log-Pearson a dades de microbioma, primer hauràs de seguir els següents passos:
+
+```{r}
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/3_taxonomy")
+
+colours <- c("lightgrey","#a39dbf" )
+
+
+customPal <- c("#887cbf" , "lightgrey", "#2B3851FF","#E37E00FF","#1b9e77", "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF", "#7570b3", "#DEC18CFF","darkseagreen", "lightcoral","#eeeeee")
+
+
+```
+
+
+
+################################
+# LOAD DATA 
+################################
+
+
+```{r}
+# load dades transformades
+
+# clr_abund<- readRDS("0_data_transformation/clr_phylum.rds")
+# clr_abund<-readRDS("0_data_transformation/clr_family.rds")
+clr_abund<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/clr_genus_BEC.rds") #219
+as.data.frame(clr_abund)
+
+#clr_abund<-readRDS("0_data_transformation/clr_species_BEC.rds")
+```
+
+
+```{r}
+
+# dades abundancia relativa
+
+data_dir <- "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/4_tax_glom/"
+ps_object<-readRDS(paste0(data_dir,"ps_gcat_genus_BEC.rds"))
+
+
+#ps_object<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC.rds")
+```
+
+
+```{r}
+# preparació ID batch - factor
+
+# batch
+id_mostres1 <- read.table("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/1r_enviament_2024_02_19/primer_enviement_mostres_seq_ID.txt")
+id_mostres1$batch <- c("batch1")
+
+id_mostres1$V1 <- gsub("C", "", id_mostres1$V1)
+id_mostres1$V1 <- gsub("B", "", id_mostres1$V1)
+
+id_mostres2 <- read.table("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/2n_enviament_2024-04-15/segon_enviement_mostres_seq_ID.txt")
+id_mostres2$batch <- c("batch2")
+
+id_mostres2$V2 <- gsub("B_1.fq.gz", "", id_mostres2$V2)
+id_mostres2$V1 <- NULL
+colnames(id_mostres2) <- c("V1","batch")
+
+id_mostres <- rbind(id_mostres1, id_mostres2)
+
+sample_order <- rownames(clr_abund)
+
+
+
+# ID BATCH
+
+## select GCATmb patients:
+
+table(id_mostres$V1 %in% rownames(clr_abund))
+
+## ordenar
+identical(id_mostres$V1 , rownames(clr_abund))
+id_mostres <- id_mostres[match(rownames(clr_abund), id_mostres$V1),]
+
+identical(id_mostres$V1, rownames(clr_abund))
+
+
+
+batch_id <- as.factor(id_mostres$batch)
+```
+
+
+
+################################
+#        PCA batch
+################################
+
+```{r}
+# PCA
+
+#clr_abund <- compositions::clr(zeros_abund) 
+#saveRDS(clr_species,"clr_species_BEC.rds") # = clr_abund
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+adonis_result <- adonis2(clr_dist ~ as.factor(batch_id))
+p_value <-  adonis_result$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      batch_id = batch_id
+                      )
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c( "lightgrey" ,"#a39dbf"  )
+
+# Pas 4: Crear el gràfic amb ggplot2
+after_clr <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = batch_id
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "After clr transformation - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -20, y = 25,
+           label = paste("p-value:", round(p_value, 3)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+after_clr
+
+
+  
+jpeg(paste0("figures/PCA_after_clr_transformation_batch.jpeg"),width=6,height=5,units="in",res=300)
+after_clr
+dev.off()  
+```
+
+
+
+################################
+#    PCA ABUNDANCIA GENUS
+################################
+
+
+## prep dades:
+
+```{r}
+
+# DADES ABUNDANCIA
+
+# PRIMER- Extreure nom GENERE
+
+# Accedir a la taula de taxonomia del phyloseq result
+tax_df <-  as.data.frame(tax_table(ps_object))
+
+table(duplicated(tax_df$Genus))
+# FALSE 
+# 1037
+
+
+# concideixen tots els generes:
+table( colnames(clr_abund)  %in%  rownames(tax_df))
+#   TRUE
+#    219
+
+table( rownames(tax_df)   %in% colnames(clr_abund) )
+# FALSE  TRUE 
+#  4299   219 
+
+# extreure el genera de clr_abund
+genere <- sapply(strsplit(colnames(clr_abund), ";"), function(x) x[length(x) - 1])
+table( genere  %in%  tax_df$Genus)
+# TRUE 
+#  219
+
+
+tax_df_genus <- tax_df[tax_df$Genus   %in% genere,]
+tax_df_genus <- tax_df_genus[match(genere, tax_df_genus$Genus), ]
+identical(tax_df_genus$Genus, tax_df_genus$Genus)
+
+table(duplicated(tax_df_genus$Genus))
+# FALSE 
+#   219
+
+
+otu_table <- as.data.frame(otu_table(ps_object))
+table(rownames(otu_table) %in% rownames(tax_df_genus))#ok
+
+
+otu_table_genus <- otu_table[rownames(otu_table) %in% rownames(tax_df_genus),]
+table(rownames(otu_table_genus) %in% rownames(tax_df_genus))
+identical(rownames(tax_df_genus), rownames(otu_table_genus))
+
+otu_table_genus <- otu_table_genus[match(rownames(tax_df_genus), rownames(otu_table_genus), nomatch = 0), ]
+table(rownames(otu_table_genus) %in% rownames(tax_df_genus))
+table(rownames(tax_df_genus) %in%rownames(otu_table_genus)  )
+identical(rownames(tax_df_genus), rownames(otu_table_genus))
+
+# reanomenar rownames nomes genere 
+rownames(otu_table_genus) <- tax_df_genus$Genus
+otu_table_genus <- as.data.frame(t(otu_table_genus))
+
+table(rownames(otu_table_genus) %in% rownames(clr_abund_gen))
+
+
+```
+
+
+```{r}
+# DADES clr
+
+
+table(genere %in% colnames(otu_table_genus))
+table(duplicated(genere))
+
+
+clr_abund_gen <- clr_abund
+colnames(clr_abund_gen)  <- genere
+
+```
+
+
+A fer:
+
+Prevotella
+Faecalibacterium
+Phocaeicola
+Bacteroides
+Gemmiger
+Agathobacter
+Lachnospira
+Ruminococcus
+`CAG-269`
+Roseburia
+
+
+## Prevotella
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Prevotella"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_gen))
+
+abundance_genus <- abundance_genus$Prevotella
+
+summary(abundance_genus)
+```
+
+
+```{r}
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_gen, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+adonis_result_Prevotella <- adonis2(clr_dist ~ abundance_genus)
+p_value_Prevotella <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+prova <- as.data.frame(pcoa_result$points) 
+identical(rownames(prova) , rownames(abundance_genus))
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+pervotella <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Prevotella",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") 
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Prevotella, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_genus_pervotella.jpeg"),width=6,height=5,units="in",res=300)
+pervotella
+dev.off()  
+```
+## Faecalibacterium
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Faecalibacterium"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_gen))
+
+abundance_genus <- abundance_genus$Faecalibacterium
+summary(abundance_genus)
+```
+
+
+```{r}
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_gen, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Faecalibacterium <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Faecalibacterium <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Faecalibacterium <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Faecalibacterium",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") +
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_genus_Faecalibacterium.jpeg"),width=6,height=5,units="in",res=300)
+Faecalibacterium
+dev.off()  
+
+
+Faecalibacterium
+```
+
+## Gemmiger
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Gemmiger"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_gen))
+
+abundance_genus <- abundance_genus$Gemmiger
+summary(abundance_genus)
+```
+
+
+```{r}
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_gen, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Gemmiger <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Gemmiger",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") +
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_genus_Gemmiger.jpeg"),width=6,height=5,units="in",res=300)
+Gemmiger
+dev.off()  
+
+Gemmiger
+```
+
+
+
+
+## Phocaeicola
+
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Phocaeicola"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_gen))
+
+abundance_genus <- abundance_genus$Phocaeicola
+summary(abundance_genus)
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_gen, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Phocaeicola <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Phocaeicola",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") +
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_genus_Phocaeicola.jpeg"),width=6,height=5,units="in",res=300)
+Phocaeicola
+dev.off()  
+
+Phocaeicola
+```
+
+
+
+
+
+
+
+
+
+
+
+
+## Bacteroides
+
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Bacteroides"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_gen))
+
+abundance_genus <- abundance_genus$Bacteroides
+summary(abundance_genus)
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_gen, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Bacteroides <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Bacteroides",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") +
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_genus_Bacteroides.jpeg"),width=6,height=5,units="in",res=300)
+Bacteroides
+dev.off()  
+
+Bacteroides
+```
+
+
+
+
+
+
+## Agathobacter
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Agathobacter"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_gen))
+
+abundance_genus <- abundance_genus$Agathobacter
+summary(abundance_genus)
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_gen, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Agathobacter <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Agathobacter",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") +
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_genus_Agathobacter.jpeg"),width=6,height=5,units="in",res=300)
+Agathobacter
+dev.off()  
+
+Agathobacter
+```
+
+
+
+
+
+## Lachnospira
+
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Lachnospira"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_gen))
+
+abundance_genus <- abundance_genus$Lachnospira
+summary(abundance_genus)
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_gen, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Lachnospira <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Lachnospira",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") +
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_genus_Lachnospira.jpeg"),width=6,height=5,units="in",res=300)
+Lachnospira
+dev.off()  
+
+Lachnospira
+```
+
+
+
+## Ruminococcus
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Ruminococcus"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_gen))
+
+abundance_genus <- abundance_genus$Ruminococcus
+summary(abundance_genus)
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_gen, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Ruminococcus <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Ruminococcus",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") +
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_genus_Ruminococcus.jpeg"),width=6,height=5,units="in",res=300)
+Ruminococcus
+dev.off()  
+
+Ruminococcus
+```
+
+
+
+## `CAG-269`
+
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "CAG-269"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_gen))
+
+abundance_genus <- abundance_genus$`CAG-269`
+summary(abundance_genus)
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_gen, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+`CAG-269` <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "CAG-269",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") +
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_genus_CAG-269.jpeg"),width=6,height=5,units="in",res=300)
+`CAG-269`
+dev.off()  
+
+`CAG-269`
+```
+
+
+
+
+## Roseburia
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Roseburia"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_gen))
+
+abundance_genus <- abundance_genus$Roseburia
+summary(abundance_genus)
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_gen, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Roseburia <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Roseburia",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") +
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_genus_Roseburia.jpeg"),width=6,height=5,units="in",res=300)
+Roseburia
+dev.off()  
+
+Roseburia
+```
+
+
+
+
+
+
+
+
+################################
+#    PCA ABUNDANCIA GENUS / SP
+################################
+
+## load data
+
+```{r}
+
+
+
+#ps_object<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC.rds")
+
+clr_abund <-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/clr_species_BEC.rds") # 502sp
+
+clr_abund_sp <- clr_abund
+```
+
+
+A fer:
+
+Prevotella
+Faecalibacterium
+Phocaeicola
+Bacteroides
+Gemmiger
+Agathobacter
+Lachnospira
+Ruminococcus
+`CAG-269`
+Roseburia
+
+
+## Prevotella
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Prevotella"]
+
+
+table(rownames(clr_abund_sp) %in% rownames(abundance_genus))
+identical(rownames(clr_abund_sp) , rownames(abundance_genus))
+
+
+
+table(rownames(abundance_genus) %in% rownames(clr_abund_gen))
+
+abundance_genus <- abundance_genus$Prevotella
+
+summary(abundance_genus)
+```
+
+
+```{r}
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_sp, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+adonis_result_Prevotella <- adonis2(clr_dist ~ abundance_genus)
+p_value_Prevotella <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+pervotella <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Prevotella",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") 
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Prevotella, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_sp_abundance_genus_pervotella.jpeg"),width=6,height=5,units="in",res=300)
+pervotella
+dev.off()  
+
+
+pervotella
+```
+## Faecalibacterium
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Faecalibacterium"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_sp))
+
+abundance_genus <- abundance_genus$Faecalibacterium
+summary(abundance_genus)
+```
+
+
+```{r}
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_sp, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Faecalibacterium <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Faecalibacterium <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Faecalibacterium <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Faecalibacterium",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") 
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_sp_abundance_genus_Faecalibacterium.jpeg"),width=6,height=5,units="in",res=300)
+Faecalibacterium
+dev.off()  
+
+
+Faecalibacterium
+```
+
+## Gemmiger
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Gemmiger"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_sp))
+
+abundance_genus <- abundance_genus$Gemmiger
+summary(abundance_genus)
+```
+
+
+```{r}
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_sp, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Gemmiger <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Gemmiger",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") 
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_sp_abundance_genus_Gemmiger.jpeg"),width=6,height=5,units="in",res=300)
+Gemmiger
+dev.off()  
+
+Gemmiger
+```
+
+
+
+
+## Phocaeicola
+
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Phocaeicola"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_sp))
+
+abundance_genus <- abundance_genus$Phocaeicola
+summary(abundance_genus)
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_sp, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Phocaeicola <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Phocaeicola",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") 
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_sp_abundance_genus_Phocaeicola.jpeg"),width=6,height=5,units="in",res=300)
+Phocaeicola
+dev.off()  
+
+Phocaeicola
+```
+
+
+
+
+
+
+
+
+
+
+
+
+## Bacteroides
+
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Bacteroides"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_sp))
+
+abundance_genus <- abundance_genus$Bacteroides
+summary(abundance_genus)
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_sp, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Bacteroides <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Bacteroides",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") 
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_sp_abundance_genus_Bacteroides.jpeg"),width=6,height=5,units="in",res=300)
+Bacteroides
+dev.off()  
+
+Bacteroides
+```
+
+
+
+
+
+
+## Agathobacter
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Agathobacter"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_sp))
+
+abundance_genus <- abundance_genus$Agathobacter
+summary(abundance_genus)
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_sp, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Agathobacter <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Agathobacter",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") 
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_sp_abundance_genus_Agathobacter.jpeg"),width=6,height=5,units="in",res=300)
+Agathobacter
+dev.off()  
+
+Agathobacter
+```
+
+
+
+
+
+## Lachnospira
+
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Lachnospira"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_sp))
+
+abundance_genus <- abundance_genus$Lachnospira
+summary(abundance_genus)
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_sp, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Lachnospira <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Lachnospira",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") 
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_sp_abundance_genus_Lachnospira.jpeg"),width=6,height=5,units="in",res=300)
+Lachnospira
+dev.off()  
+
+Lachnospira
+```
+
+
+
+## Ruminococcus
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Ruminococcus"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_sp))
+
+abundance_genus <- abundance_genus$Ruminococcus
+summary(abundance_genus)
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_sp, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Ruminococcus <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Ruminococcus",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") 
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_sp_abundance_genus_Ruminococcus.jpeg"),width=6,height=5,units="in",res=300)
+Ruminococcus
+dev.off()  
+
+Ruminococcus
+```
+
+
+
+## `CAG-269`
+
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "CAG-269"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_sp))
+
+abundance_genus <- abundance_genus$`CAG-269`
+summary(abundance_genus)
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_sp, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+`CAG-269` <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "CAG-269",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") 
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_sp_abundance_genus_CAG-269.jpeg"),width=6,height=5,units="in",res=300)
+`CAG-269`
+dev.off()  
+
+`CAG-269`
+```
+
+
+
+
+## Roseburia
+
+```{r}
+
+# Bacteroidota;Bacteroidia;Bacteroidales;Prevotellaceae;Prevotella;Prevotella_sp900557255
+
+abundance_genus <- otu_table_genus[colnames(otu_table_genus) == "Roseburia"]
+table(rownames(abundance_genus) %in% rownames(clr_abund_sp))
+
+abundance_genus <- abundance_genus$Roseburia
+summary(abundance_genus)
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_sp, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+# adonis_result_Gemmiger <- adonis2(clr_dist ~ abundance_genus)
+# p_value_Gemmiger <-  adonis_result_Prevotella$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      var = abundance_genus
+                      )
+
+# Normalitzar la variable var
+pcoa_df$var_norm <- (pcoa_df$var - min(pcoa_df$var)) / (max(pcoa_df$var) - min(pcoa_df$var))
+
+summary(pcoa_df$var_norm )
+
+#ordenar plot
+pcoa_df <- pcoa_df[order(pcoa_df$var_norm), ]
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+# Pas 4: Crear el gràfic amb ggplot2
+Roseburia <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = var_norm)) +
+  geom_point(size = 5) + 
+  #scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599") + 
+   scale_color_gradient2(low = "#D9AD29FF", mid = "lightgrey", high = "#654599", midpoint = 0.5)+# Gradient de color: blau a vermell
+  labs(
+    title = "Roseburia",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%"),
+    color = "Relative\nabundance"  
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(size = 21, hjust = 0, face = 'bold'), 
+      axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        legend.text = element_text(size = 10),
+        legend.box = "horizontal") 
+  # annotate("text", x = -20, y = 25,
+  #          label = paste("p-value:", round(p_value_Faecalibacterium, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black") 
+  #stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+ 
+jpeg(paste0("figures/PCA_sp_abundance_genus_Roseburia.jpeg"),width=6,height=5,units="in",res=300)
+Roseburia
+dev.off()  
+
+Roseburia
+```
+
+
+
+
+
+
+
+
+################
+#     dieta
+################
+
+
+
+```{r}
+# preparació dieta - factor
+
+metadata <- sample_data(ps_object)
+
+
+# Mediterranean_diet
+
+## select GCATmb patients:
+
+table(rownames(metadata) %in% rownames(clr_abund_sp))
+identical(rownames(metadata) ,rownames(clr_abund_sp))
+#[1] TRUE
+
+dieta <- as.factor(metadata$Mediterranean_diet)
+```
+
+
+
+##  PCA dieta
+
+```{r}
+# PCA
+
+#clr_abund <- compositions::clr(zeros_abund) 
+#saveRDS(clr_species,"clr_species_BEC.rds") # = clr_abund
+
+
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_dist <- vegdist(clr_abund_sp, method = "euclidean") # "bray"
+
+
+#PERMANOVA pvalue:
+adonis_result_dieta <- adonis2(clr_dist ~ as.factor(dieta))
+p_value_dieta <-  adonis_result_dieta$`Pr(>F)`[1]
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      dieta_id = dieta
+                      )
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+pcoa_df$dieta_id <- factor(pcoa_df$dieta_id, levels = c("Medium", "High", "Low"))
+pcoa_df <- pcoa_df[order(pcoa_df$dieta_id == "low"), ]
+
+
+
+colors <- c( "lightgrey" ,   "#a39dbf" , "#D9AD29FF" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+pca_deita <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = dieta_id
+                              )) +
+  geom_point(size = 3) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "Mediterranean_diet - clr sp",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -20, y = 25,
+           label = paste("p-value:", round(p_value_dieta, 3)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+pca_deita
+
+
+  
+#jpeg(paste0("figures/PCA_after_clr_transformation_batch.jpeg"),width=6,height=5,units="in",res=300)
+pca_deita
+#dev.off()  
+```
+
+
+
+
+
+####################################################
+
+A continuació diverses proves a borrar?
+
+#################
+#    CLUSTER
+#################
+
+```{r}
+
+# Calcular la matriu de distància.  mostres a files i espècies a columnes.
+clr_abund <-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/clr_species_BEC.rds") # 502sp
+
+# clr_abund<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/clr_genus_BEC.rds") #219
+
+
+clr_dist <- vegdist(clr_abund, method = "euclidean") # "bray"
+
+```
+
+## 1 determinar nº cluster
+
+INFO: https://bookdown.org/tpinto_home/Unsupervised-learning/k-means-clustering.html
+
+```{r}
+library(factoextra)
+### Elbow method (look at the knee)
+# Elbow method for kmeans
+
+fviz_nbclust(clr_abund, kmeans, method = "wss") +
+geom_vline(xintercept = 0, linetype = 2)
+
+
+```
+
+```{r}
+#  Silhouette Method
+fviz_nbclust(clr_abund, kmeans, method = "silhouette")
+
+```
+
+
+```{r}
+# 1 calcul millor nº k (clusters)
+
+# OPCIO A
+# El Gap Statistic compara la variació intra-cluster amb la variació esperada si les dades es distribuïssin aleatòriament. Un valor més alt de la estadística de Gap indica que el número de clusters és adequat.
+
+set.seed(123)
+
+# Calcular el Gap Statistic sobre la matriu d'abundància CLR
+gap_stat <- clusGap(clr_abund, FUN = kmeans, K.max = 10, B = 100)
+
+# Gràfic del Gap Statistic
+
+jpeg(paste0("figures/Gap_Statistic_cluster.jpeg"),width=6,height=5,units="in",res=300)
+fviz_gap_stat(gap_stat)
+dev.off()  
+
+
+
+
+fviz_gap_stat(gap_stat)
+
+```
+
+
+## 2 Clustering
+```{r}
+# 2. K-means clustering amb la distància euclidiana
+set.seed(123)
+k <- 4 # Pots ajustar el valor de "k"
+kmeans_result <- kmeans(clr_dist, centers = k)
+
+
+# 3. Fer una anàlisi PCA sobre les dades CLR transformades
+#  Calcular les coordenades principals amb cmdscale
+pca_result <- cmdscale(clr_dist, k = 3, eig = TRUE)
+#pca_result <- prcomp(clr_abund, scale. = TRUE)
+
+# 4. Crear un dataframe amb els primers dos components PCA i els clusters de K-means
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PC1 = pca_result$points[,1],
+                      PC2 = pca_result$points[,2],
+                                           Cluster = as.factor(kmeans_result$cluster))  # Utilitzem els resultats del kmeans
+
+# 5. Fer el plot utilitzant ggplot2
+# ggplot(pcoa_df, aes(x = PC1, y = PC2, color = Cluster)) +
+#   geom_point(size = 4) +
+#   labs(title = "Clusters K-means sobre PCA", x = "Component Principal 1", y = "Component Principal 2") +
+#   theme_minimal()
+
+
+
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pca_result$eig)/sum(pca_result$eig))*100,2)
+
+
+colors <- c(  "#a39dbf", "#D9AD29FF","lightgrey", "salmon3" ,"darkseagreen" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+cluster_plot <- ggplot(pcoa_df, aes(x = PC1, y = PC2, color = Cluster
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "After clr transformation - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") 
+  # annotate("text", x = -40, y = 30,
+  #          label = paste("p-value:", round(p_value, 3)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+ # stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+jpeg(paste0("figures/2_PCA_sp_cluster.jpeg"),width=7,height=5,units="in",res=400)
+cluster_plot
+dev.off()
+
+
+cluster_plot
+
+
+
+```
+
+
+
+##  3 Alfa-diversitat
+
+
+```{r}
+# DADES
+data_dir <- "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/0_rarefaction/"
+
+abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_BEC_specie.rds"))
+
+
+# calculate diversity indexes by sample
+abund <- t(otu_table(abund_rare))
+
+
+#TARGET
+table(rownames(as.data.frame(abund)) %in% rownames(pcoa_df))
+table(identical(rownames(as.data.frame(abund)) ,rownames(pcoa_df)))
+
+
+target <- factor(pcoa_df$Cluster)
+```
+
+
+### shan
+
+```{r}
+shan <- diversity(abund, index = "shannon")
+
+
+#non-parametric version of t-test , two groups
+kruskal.test(shan ~ factor(pcoa_df$Cluster)) #non-parametric version of anova, two or more groups
+pairwise.wilcox.test(shan, pcoa_df$Cluster, p.adjust.method = "BH")
+
+
+
+```
+```{r}
+# PLOT
+### shanon
+
+colors <- c(  "#a39dbf", "#D9AD29FF","lightgrey", "salmon3" ,"darkseagreen" )
+
+compare_means(shan ~ target,  data.frame(shan=shan,target=target))
+# my_comparisons <- list(  c("1", "2"), c("1", "3"),  c("1", "4"), c("1", "5"), c("2", "3"), c("2", "4"), c("2", "5"),c("3", "4"),c("3", "5"),c("4", "5"))
+
+my_comparisons <- list(  c("1", "2"), c("1", "3"),  c("1", "4"),  c("2", "3"), c("2", "4"),c("3", "4"))
+
+
+# my_comparisons <- list(  c("1", "2"), c("1", "3"),    c("2", "3"))
+
+#jpeg(paste0("figures/2_Boxplot_Shannon_diversity_index_cluster.jpeg"),width=5,height=5,units="in",res=400)
+ggboxplot(data.frame(shan=shan,target=target), x = "target", y = "shan",
+          color = "target", palette = colors,
+          title = "Shannon diversity index")+
+   xlab("Cluster") +
+  ylab("Shannon index") +
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 8.5)   +
+  # scale_x_discrete(labels = c("asymptomatic/mild disease" = "asymptomatic/mild", "moderate_disease" = "moderate", "severe_disease" = "severe")) +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5)) 
+#dev.off()
+
+
+```
+
+
+
+### chao
+
+
+```{r}
+chao <- apply(round(abund), 1, fossil::chao1)
+kruskal.test(chao ~ target) #non-parametric version of anova
+pairwise.wilcox.test(chao, pcoa_df$Cluster, p.adjust.method = "BH")
+
+```
+
+
+
+```{r}
+
+### chao
+colors <- c(  "#a39dbf", "#D9AD29FF","lightgrey", "salmon3" ,"darkseagreen" )
+
+compare_means(chao ~ target,  data.frame(chao=chao,target=target))
+# my_comparisons <- list(  c("1", "2"), c("1", "3"),  c("1", "4"), c("1", "5"), c("2", "3"), c("2", "4"), c("2", "5"),c("3", "4"),c("3", "5"),c("4", "5"))
+
+
+# jpeg(paste0("figures/2_Boxplot_Chao1_diversity_index_cluster.jpeg"),width=5,height=5,units="in",res=400)
+ggboxplot(data.frame(chao=chao,target=target), x = "target", y = "chao",
+          color = "target", palette = colors,
+          title = "Chao1 diversity index")+
+ xlab("Cluster") +
+  ylab("Chao index") +
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 5500)   +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5)) 
+# dev.off()
+
+
+```
+
+
+
+## 4 Beta diversity
+
+```{r}
+
+clr_dist <- vegdist(clr_abund, method = "euclidean") 
+
+
+
+
+
+#PERMANOVA pvalue:
+adonis_result <- adonis2(clr_dist ~ target, permutations = 999)
+summary(adonis_result)
+p_value <-  adonis_result$`Pr(>F)`[1]
+
+library(RVAideMemoire)
+#pairwise.perm.manova(clr_dist, target,nperm=9999, p.method = "fdr")
+
+
+install_github("pmartinezarbizu/pairwiseAdonis/pairwiseAdonis")
+library(pairwiseAdonis)
+posthoc_result <- pairwise.adonis(clr_dist, target, p.adjust.method = "fdr")
+print(posthoc_result)
+
+
+
+
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      cluster = target
+                      )
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c(  "#a39dbf", "#D9AD29FF","lightgrey", "salmon3" ,"darkseagreen" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = target
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "After clr transformation - Euclidean distance",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  annotate("text", x = -35, y = 30,
+           label = paste("p-value:", round(p_value, 3)),
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+
+  
+# jpeg(paste0("figures/PCA_after_clr_transformation_batch.jpeg"),width=6,height=5,units="in",res=300)
+# after_clr
+# dev.off()  
+
+
+```
+
+
+## MICROVIZ - cluster
+
+mirar: https://siobhonlegan.com/BIO514-microbiome/06_data_visualization.html 
+
+
+```{r}
+
+# 0 dades:
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC.rds")
+phylo<-readRDS(paste0(data_dir,"ps_gcat_genus_BEC.rds"))
+
+
+
+# 1 grup cluster
+cluster_df <- data.frame(
+  SampleID = rownames(pcoa_df),  
+  cluster = as.character(pcoa_df$Cluster))
+rownames(cluster_df) <- rownames(pcoa_df)
+
+cluster_df$SampleID <-NULL
+
+sample_table_sp <- data.frame(sample_data(phylo))
+
+# comprovacions
+table(rownames(sample_table_sp) %in% rownames(cluster_df))
+table(identical(rownames(sample_table_sp) , rownames(cluster_df)))
+
+new_sampledata <- cbind(sample_table_sp,cluster_df)
+
+# 2 unir phylo + cluster
+# Convertir el data.frame a un objecte SampleData
+new_sampledata <- sample_data(new_sampledata)
+
+
+# Afegir les dades de mostres a l'objecte phyloseq
+sample_data(phylo) <- phyloseq::sample_data(new_sampledata)
+
+
+
+
+# 3 PLOT
+
+# SPECIES
+
+phylo %>%
+  comp_barplot(    tax_level = "Genus", n_taxa = 14, other_name = "Other", 
+ 
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    ) +
+  facet_wrap(vars(cluster), scales = "free") + # scales = "free" is IMPORTANT!
+  coord_flip() +
+  labs(x = NULL, y = NULL) +
+  ggtitle("Most abundant species - Collection TimePoint"
+  ) 
+
+
+
+```
+
+```{r}
+# proba bar plot:
+
+# https://www.researchgate.net/figure/Taxonomic-analysis-of-microbiota-between-groups-a-Taxonomy-bar-plot-of-the-top-15-most_fig3_358971329
+# 
+# https://r-graph-gallery.com/48-grouped-barplot-with-ggplot2.html
+# 
+# https://stackoverflow.com/questions/76923155/i-would-like-to-plot-stacked-bars-top-20-genus-family-species-etc-from-a-phyl
+# 
+# https://stackoverflow.com/questions/62627480/how-to-creat-a-bar-graph-of-microbiota-data-with-one-color-for-higher-taxonomic
+```
+
+
+```{r}
+
+# IDEA PENDENT APLICAR:
+# 1. Preparació de les dades
+# Per fer un gràfic com aquest necessitem les següents dades:
+# 
+# Columnes amb mostres o tipus de comunitat: Cada mostra o comunitat ha de tenir una etiqueta (com "Community type" 1, 2, 3, etc.)
+# Columnes amb gèneres bacterians: Per a cada mostra, necessites l'abundància de diversos gèneres.
+# Dades normalitzades: L'abundància ha d'estar en format relatiu (entre 0 i 1) perquè representi la proporció.
+
+
+# 2. Organització de les dades
+# Suposem que aquest és el teu dataframe original
+# Cada fila representa una mostra amb la seva abundància per un gènere concret
+abundance_data <- data.frame(
+  Sample = rep(1:10, each = 5),  # 10 mostres, 5 gèneres cadascuna
+  Community = rep(c(1, 2, 3, 4), each = 10),  # Cada 10 mostres són d'una comunitat
+  Genus = rep(c("Bifidobacterium", "Prevotella", "Bacteroides", "Collinsella", "Akkermansia"), 10),
+  Abundance = runif(50, 0, 1)  # Abundàncies aleatòries
+)
+
+# Agrupar les dades per Comunitat i Gènere i calcular la mitjana de l'abundància
+aggregated_data <- abundance_data %>%
+  group_by(Community, Genus) %>%
+  summarise(Average_Abundance = mean(Abundance)) %>%
+  ungroup()
+
+# Convertir perquè la suma sigui 1 per a cada comunitat
+aggregated_data <- aggregated_data %>%
+  group_by(Community) %>%
+  mutate(Relative_Abundance = Average_Abundance / sum(Average_Abundance))
+
+
+
+
+# 3. Crear el gràfic de barres apilat
+# Ara que tenim les dades preparades, utilitzem ggplot2 per crear un gràfic similar al que has mostrat.
+
+
+library(ggplot2)
+
+# Gràfic de barres apilat
+p <- ggplot(data, aes(x = factor(Community), y = Abundance, fill = Genus)) +
+  geom_bar(stat = "identity", position = "fill") +  # Apilat i proporcional
+  scale_y_continuous(labels = scales::percent_format()) +  # Mostra el percentatge a l'eix Y
+  labs(
+    x = "Community type",
+    y = "Relative abundance (%)",
+    fill = "Genus"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.title.x = element_text(size = 12),
+    axis.title.y = element_text(size = 12),
+    legend.title = element_text(size = 10),
+    legend.text = element_text(size = 8)
+  )
+
+print(p)
+
+
+
+
+
+
+
+
+```
+
+```{r}
+"#2B3851FF","#E37E00FF","#1b9e77", "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF", "#7570b3", "#DEC18CFF","darkseagreen", "lightcoral","#eeeeee"
+```
+
+
+
+

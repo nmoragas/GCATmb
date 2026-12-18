@@ -1,0 +1,1343 @@
+---
+title: "1_clusters"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+R studi -> ondemand
+
+
+HumanN3 protocol:
+1.	Executar HumanN3. Per cadascuna de les mostres.
+2.	Normalize the abundance output files
+3.	Join the output files (gene families and abundance) from the HUMAnN runs from all samples into three files
+
+A) ANCOMBC nomes funions (agrupades) - HEATMAP
+B) Forest plot - de les funions importants. Quines son les especies / generes importans.
+
+
+
+# 0 - llibreries
+
+```{r}
+# -----------------------------
+# Anàlisi funcional HUMAnN3 amb ANCOM-BC
+# Objectiu: identificar vies diferencialment abundants per clúster
+# -----------------------------
+
+# 0) Instal·lació (només 1a vegada)
+
+library(phyloseq)
+library(ANCOMBC)
+library(tidyverse)
+library(ComplexHeatmap)
+```
+
+# 1 Dades
+```{r}
+# 1) Llegir dades
+path_tab  <- read_tsv("../GCATmb_1300_pathabundance-cpm.tsv", col_types = cols())
+meta  <- readRDS("../../6_clusters/data_sample_cluster.rds")
+
+
+
+```
+
+
+```{r}
+
+# Llegim HUMAnN3 (primer columna = Pathway, la resta = mostres)
+colnames(path_tab)[1] <- "function_id" 
+
+# Netejem nom de les mostres:
+
+colnames(path_tab) <- gsub("_.*", "", colnames(path_tab))
+colnames(path_tab) <- gsub(".$*", "", colnames(path_tab))
+
+colnames(path_tab)[1] <- "function_id" 
+
+
+
+
+
+```
+
+
+```{r}
+
+
+path_tab_un <- read_tsv("GCATmb_1300_pathabundance_cpm_unstratified.tsv")
+
+# Preparem matriu de funcions (features) - features com a rownames + conversio a mtriu
+
+mat <- as.data.frame(path_tab_un)  
+rownames(mat) <- mat$function_clean
+mat$function_clean <- NULL
+```
+
+
+```{r}
+# Subset i assegurar que coincideixen
+
+meta$SampleID <- rownames(meta)
+
+common_samples <- intersect(colnames(mat), meta$SampleID) # 1292
+mat <- mat[, common_samples]
+
+meta <- meta %>% filter(SampleID %in% common_samples)
+meta <- meta %>% arrange(match(SampleID, colnames(mat)))
+meta$Cluster_aju <- factor(meta$Cluster_aju)
+
+rownames(meta) <- meta$SampleID
+meta$Cluster_aju
+```
+
+
+
+
+
+# 2 Agrupació funcions
+
+unir funcions (no sep per especies)
+
+```{r}
+# -----------------------------
+# 2. Separa files estratificades vs no estratificades
+# -----------------------------
+unstrat <- path_tab %>%
+  filter(!str_detect(function_id, "\\|")) %>%
+  rename(function_clean = function_id)
+
+strat <- path_tab %>%
+  filter(str_detect(function_id, "\\|")) %>%
+  mutate(function_clean = str_replace(function_id, "\\|.*$", "")) 
+
+# -----------------------------
+# 3. Suma contribucions d'espècies
+# -----------------------------
+strat_collapsed <- strat %>%
+  select(-function_id) %>%
+  group_by(function_clean) %>%
+  summarise(across(everything(), sum, na.rm = TRUE))
+
+# -----------------------------
+# 4. Combina unstrat + strat_collapsed
+# -----------------------------
+combined <- bind_rows(
+  unstrat,
+  strat_collapsed
+) %>%
+  group_by(function_clean) %>%
+  summarise(across(everything(), sum, na.rm = TRUE)) %>%
+  ungroup()
+
+
+
+
+# -----------------------------
+# 5. Guarda resultat final
+# -----------------------------
+write_tsv(combined, "GCATmb_1300_pathabundance_cpm_unstratified.tsv")
+
+
+```
+
+
+
+
+# 3 ANCOMBC -sp
+
+## 3.1 pyloseq object
+
+
+
+```{r}
+# 2) Crear objecte phyloseq
+otu <- otu_table(mat, taxa_are_rows = TRUE)
+sam <- sample_data(meta)
+ps <- phyloseq(otu, sam)
+```
+
+## 3.2 Executar ANCOM-BC
+
+
+
+ATENCIO!
+nterpretació del LFC
+- LFC positiu: la taxa està més abundant en el cluster comparat (2 o 3) respecte a Cluster 1.
+- LFC negatiu: la taxa està menys abundant en el cluster comparat (2 o 3) respecte a Cluster 1.
+
+
+
+
+```{r}
+# 3) Executar ANCOM-BC
+set.seed(123)
+
+
+
+sample_data(ps)$Cluster_aju <- factor(sample_data(ps)$Cluster_aju,                                   levels = c("High diversity" , "Intermediate diversity", "Low diversity"))
+
+
+
+res <- ancombc(
+  data = ps,
+  formula = "Cluster_aju + Sex + Age",
+  p_adj_method = "fdr",
+  lib_cut = 0,
+  group = "Cluster_aju",
+  struc_zero = TRUE,
+  neg_lb = TRUE,
+  tol = 1e-5,
+  max_iter = 100,
+  conserve = TRUE,
+  alpha = 0.05,
+  global = TRUE
+)
+
+
+
+saveRDS(res, "ancom_res_ref_1_norm_concat.rds" )
+
+
+# 2 vs 3:
+sample_data(ps)$Cluster_aju <- factor(sample_data(ps)$Cluster_aju,levels = c("Low diversity" , "High diversity", "Intermediate diversity"))
+
+
+
+res2_3 <- ancombc(
+  data = ps,
+  formula = "Cluster_aju + Sex + Age",
+  p_adj_method = "fdr",
+  lib_cut = 0,
+  group = "Cluster_aju",
+  struc_zero = TRUE,
+  neg_lb = TRUE,
+  tol = 1e-5,
+  max_iter = 100,
+  conserve = TRUE,
+  alpha = 0.05,
+  global = TRUE
+)
+
+
+
+saveRDS(res2_3, "ancom_res_ref_2_norm_concat.rds" )
+
+
+
+```
+
+
+```{r}
+# 
+# # 4) Extreure resultats
+# df <- res$res
+# df <- df %>% rownames_to_column("taxon")
+# 
+# # Guardar taula
+# write_tsv(df, "results_ANCOMBC_pathways.tsv")
+```
+
+
+
+```{r}
+
+##############################
+
+# 1) Extraiem les matrius des de res$res i les convertim a data.frames
+lfc_df   <- as.data.frame(res$res$lfc)    # log fold changes (col per comparació)
+se_df    <- as.data.frame(res$res$se)
+W_df     <- as.data.frame(res$res$W)
+p_df     <- as.data.frame(res$res$p_val)
+q_df     <- as.data.frame(res$res$q_val)
+diff_df  <- as.data.frame(res$res$diff_abn)  # booleà (TRUE/FALSE)
+
+
+# Cluster_aju2 - 
+
+
+# 1 vs 2 (hish vs inter)
+lfc_df_1vs2   <- lfc_df[,c(1,3)]
+colnames(lfc_df_1vs2) <- c("Pathway", "lfc")
+
+se_df_1vs2    <- se_df[,c(1,3)]
+colnames(se_df_1vs2) <- c("Pathway", "se")
+
+W_df_1vs2     <- W_df[,c(1,3)]
+colnames(W_df_1vs2) <- c("Pathway", "W")
+
+p_df_1vs2    <- p_df[,c(1,3)]
+colnames(p_df_1vs2) <- c("Pathway", "p_val")
+
+q_df_1vs2     <- q_df[,c(1,3)]
+colnames(q_df_1vs2) <- c("Pathway", "q_val")
+
+diff_df_1vs2  <- diff_df[,c(1,3)]
+colnames(diff_df_1vs2) <- c("Pathway", "diff_abn")
+
+ancom_results_1vs2 <- merge
+
+
+ancom_results_1vs2 <- reduce(list(lfc_df_1vs2, se_df_1vs2, W_df_1vs2, p_df_1vs2, q_df_1vs2, diff_df_1vs2),
+                      left_join,
+                      by = c("Pathway"))
+
+ancom_results_1vs2$comparison <- "Cluster1_vs_2"
+
+
+
+
+# - Cluster_aju3 (high vs low)
+# 1 vs 3 
+lfc_df_1vs3   <- lfc_df[,c(1,4)]
+colnames(lfc_df_1vs3) <- c("Pathway", "lfc")
+
+se_df_1vs3    <- se_df[,c(1,4)]
+colnames(se_df_1vs3) <- c("Pathway", "se")
+
+W_df_1vs3     <- W_df[,c(1,4)]
+colnames(W_df_1vs3) <- c("Pathway", "W")
+
+p_df_1vs3    <- p_df[,c(1,4)]
+colnames(p_df_1vs3) <- c("Pathway", "p_val")
+
+q_df_1vs3     <- q_df[,c(1,4)]
+colnames(q_df_1vs3) <- c("Pathway", "q_val")
+
+diff_df_1vs3  <- diff_df[,c(1,4)]
+colnames(diff_df_1vs3) <- c("Pathway", "diff_abn")
+
+
+
+
+ancom_results_1vs3 <- reduce(list(lfc_df_1vs3, se_df_1vs3, W_df_1vs3, p_df_1vs3, q_df_1vs3, diff_df_1vs3),
+                      left_join,
+                      by = c("Pathway"))
+
+ancom_results_1vs3$comparison <- "Cluster1_vs_3"
+
+
+
+
+# cluster 2 vs 3 - res2_3
+
+lfc_df2   <- as.data.frame(res2_3$res$lfc)    # log fold changes (col per comparació)
+se_df2   <- as.data.frame(res2_3$res$se)
+W_df2     <- as.data.frame(res2_3$res$W)
+p_df2     <- as.data.frame(res2_3$res$p_val)
+q_df2     <- as.data.frame(res2_3$res$q_val)
+diff_df2  <- as.data.frame(res2_3$res$diff_abn)  # booleà (TRUE/FALSE)
+
+
+
+
+lfc_df_2vs3   <- lfc_df2[,c(1,4)]
+colnames(lfc_df_2vs3) <- c("Pathway", "lfc")
+
+se_df_2vs3    <- se_df2[,c(1,4)]
+colnames(se_df_2vs3) <- c("Pathway", "se")
+
+W_df_2vs3     <- W_df2[,c(1,4)]
+colnames(W_df_2vs3) <- c("Pathway", "W")
+
+p_df_2vs3    <- p_df2[,c(1,4)]
+colnames(p_df_2vs3) <- c("Pathway", "p_val")
+
+q_df_2vs3     <- q_df2[,c(1,4)]
+colnames(q_df_2vs3) <- c("Pathway", "q_val")
+
+diff_df_2vs3  <- diff_df2[,c(1,4)]
+colnames(diff_df_2vs3) <- c("Pathway", "diff_abn")
+
+
+
+
+ancom_results_2vs3 <- reduce(list(lfc_df_2vs3, se_df_2vs3, W_df_2vs3, p_df_2vs3, q_df_2vs3, diff_df_2vs3),
+                      left_join,
+                      by = c("Pathway"))
+
+ancom_results_2vs3$comparison <- "Cluster2_vs_3"
+
+
+## UNIO TOT
+
+ancom_results_all <- rbind(ancom_results_1vs2, ancom_results_1vs3, ancom_results_2vs3)
+
+
+saveRDS(ancom_results_all, "ancom_results_all_norm_concat.rds")
+
+
+ancom_results_all
+
+
+
+
+
+```
+
+
+
+
+```{r}
+# 5) Identificar vies significatives per clúster
+alpha <- 0.05
+sig <- ancom_results_all %>%
+  filter(diff_abn == TRUE & q_val < alpha)
+
+library(openxlsx)
+write.xlsx(sig, "results_ANCOMBC_significant_norm_concat.xlsx")
+
+sig
+```
+
+
+## 3.3 Comprovacio plot
+
+```{r}
+
+
+### comprovacio si la direcionalitat de es correcta
+
+
+# Paquets necessaris
+library(ggplot2)
+library(dplyr)
+library(tidyr)
+
+# Suposem que:
+df_vies <- mat
+any(is.na(df_vies))
+df_samples <- meta
+
+# 1️⃣ Seleccionem la via que volem plotear
+via <- "FUCCAT-PWY: fucose degradation"
+df_via <- df_vies[via, , drop=FALSE]  # mantenim data.frame
+
+# 2️⃣ Transposem df_via per tenir files = mostres
+df_via_t <- as.data.frame(t(df_via))
+df_via_t$sample <- rownames(df_via_t)
+
+# 3️⃣ Afegim la informació del cluster
+df_samples <- df_samples %>%
+  tibble::rownames_to_column(var = "sample")
+
+df_via_t$`FUCCAT-PWY: fucose degradation` <- as.numeric(df_via_t$`FUCCAT-PWY: fucose degradation`)
+
+# Ara fem el join
+df_plot <- df_via_t %>%
+  left_join(df_samples, by = "sample")
+
+# 4️⃣ Creem boxplot amb ggplot2
+ggplot(df_plot, aes(x = factor(Cluster_aju), y = get(via), fill = factor(Cluster_aju))) +
+  geom_boxplot(alpha = 0.7) +
+  geom_jitter(width = 0.2, color = "black", size = 1.5, alpha = 0.6) +
+  labs(x = "Cluster_aju", y = "Abundància / Activitat", 
+       title = paste("Abundància de", via, "segons Cluster_aju")) +
+  theme_minimal() +
+  theme(legend.position = "none")
+
+
+
+
+
+```
+
+
+
+# 4 Afegir MetaCyc nivells
+
+```{r}
+# open data
+metacyc_data <- read_tsv("mapping_metacyc.tsv", col_types = cols(), col_names = F)
+metacyc_data
+
+
+colnames(metacyc_data) <- c("pathway_id", "functional_category", "functional_subcategory", "pathway_name")
+
+
+```
+
+```{r}
+# resultats separacio path id de descripcio
+
+sig$pathway_id <- gsub(":.*", "",sig$Pathway )
+sig$pathway_name <- gsub(".*: ", "",sig$Pathway )
+
+```
+
+
+
+```{r}
+
+table(sig$pathway_id %in% metacyc_data$pathway_id)
+# FALSE  TRUE 
+#   2   589 
+
+sig[!sig$pathway_id %in% metacyc_data$pathway_id,]
+# els faltants son UNINTEGRATED - ok
+
+
+```
+
+
+```{r}
+# unio
+metacyc_data$pathway_name <- NULL
+df_func_sig_extra <- merge(sig,metacyc_data, by = "pathway_id", all.x = T )
+
+
+
+df_func_sig_extra
+
+table(df_func_sig_extra$functional_category)
+table(df_func_sig_extra$functional_subcategory, df_func_sig_extra$comparison)  
+
+
+
+```
+
+
+
+# 5 Extracció per cluster
+
+generació columnes per dividir segons cluster vs els altres
+
+```{r}
+
+# 1 vs 2
+df_func_sig_extra$Cluster1_vs_2 <- NA
+df_func_sig_extra$Cluster1_vs_2[df_func_sig_extra$comparison == "Cluster1_vs_2" & df_func_sig_extra$lfc > 0]<-"Depleted"
+df_func_sig_extra$Cluster1_vs_2[df_func_sig_extra$comparison == "Cluster1_vs_2" & df_func_sig_extra$lfc < 0]<-"Enriched" # enriched en 1
+
+
+# 1 vs 3
+df_func_sig_extra$Cluster1_vs_3 <- NA
+df_func_sig_extra$Cluster1_vs_3[df_func_sig_extra$comparison == "Cluster1_vs_3" & df_func_sig_extra$lfc > 0]<-"Depleted"
+df_func_sig_extra$Cluster1_vs_3[df_func_sig_extra$comparison == "Cluster1_vs_3" & df_func_sig_extra$lfc < 0]<-"Enriched"
+
+
+
+
+
+
+
+# 2 vs 3
+df_func_sig_extra$Cluster2_vs_3 <- NA
+df_func_sig_extra$Cluster2_vs_3[df_func_sig_extra$comparison == "Cluster2_vs_3" & df_func_sig_extra$lfc > 0]<-"Depleted"
+df_func_sig_extra$Cluster2_vs_3[df_func_sig_extra$comparison == "Cluster2_vs_3" & df_func_sig_extra$lfc < 0]<-"Enriched"
+
+# 2 vs 1
+df_func_sig_extra$Cluster2_vs_1 <- NA
+df_func_sig_extra$Cluster2_vs_1[df_func_sig_extra$comparison == "Cluster1_vs_2" & df_func_sig_extra$lfc < 0]<-"Depleted"
+df_func_sig_extra$Cluster2_vs_1[df_func_sig_extra$comparison == "Cluster1_vs_2" & df_func_sig_extra$lfc > 0]<-"Enriched"
+
+
+# 3 vs 1
+df_func_sig_extra$Cluster3_vs_1 <- NA
+df_func_sig_extra$Cluster3_vs_1[df_func_sig_extra$comparison == "Cluster1_vs_3" & df_func_sig_extra$lfc < 0]<-"Depleted"
+df_func_sig_extra$Cluster3_vs_1[df_func_sig_extra$comparison == "Cluster1_vs_3" & df_func_sig_extra$lfc > 0]<-"Enriched"
+
+
+# 3 vs 2
+df_func_sig_extra$Cluster3_vs_2 <- NA
+df_func_sig_extra$Cluster3_vs_2[df_func_sig_extra$comparison == "Cluster2_vs_3" & df_func_sig_extra$lfc < 0]<-"Depleted"
+df_func_sig_extra$Cluster3_vs_2[df_func_sig_extra$comparison == "Cluster2_vs_3" & df_func_sig_extra$lfc > 0]<-"Enriched"
+
+
+# UNINTEGRATED	
+# UNMAPPED
+df_func_sig_extra
+
+df_func_sig_extra <- df_func_sig_extra[!df_func_sig_extra$pathway_id %in% c("UNINTEGRATED", "UNMAPPED" ),]
+
+
+table(df_func_sig_extra$Cluster1_vs_2)
+# Depleted Enriched 
+#     60       77 
+
+table(df_func_sig_extra$Cluster1_vs_3)
+
+# Depleted Enriched 
+#    133       90 
+
+
+table(df_func_sig_extra$Cluster2_vs_1)
+# Depleted Enriched 
+#     77       60 
+     
+table(df_func_sig_extra$Cluster2_vs_3)    
+# Depleted Enriched 
+#     45      192 
+
+
+
+table(df_func_sig_extra$Cluster3_vs_1)
+# Depleted Enriched 
+#    90      133 
+
+
+table(df_func_sig_extra$Cluster3_vs_2)
+# Depleted Enriched 
+#     192       45 
+
+
+
+```
+
+## save final table
+
+```{r}
+
+write.xlsx(df_func_sig_extra, "results_ANCOMBC_significant_infopath_norm_concat.xlsx")
+saveRDS(df_func_sig_extra, "df_func_sig_extra_norm_concat.rds")
+
+
+```
+
+
+## CLUSTER 1
+
+```{r}
+# Extracio + comptatge de enriquit / daplated global. 1 cluster vs els altre dos
+
+df_func_sig_extra
+
+
+# CLUSTER 1
+## enriched vis 2& 3
+
+df_1_enrich_vs_2 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster1_vs_2" & df_func_sig_extra$Cluster1_vs_2 == "Enriched" ,]
+
+df_1_enrich_vs_3 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster1_vs_3" & df_func_sig_extra$Cluster1_vs_3 == "Enriched" ,]
+
+table(df_1_enrich_vs_2$pathway_id %in% df_1_enrich_vs_3$pathway_id)
+# FALSE  TRUE 
+#  48    29 
+   
+# extreure els ID
+df_1_enrich_vs_2$pathway_id[df_1_enrich_vs_2$pathway_id %in% df_1_enrich_vs_3$pathway_id]
+
+enrich_1 <- df_1_enrich_vs_2[df_1_enrich_vs_2$pathway_id %in% df_1_enrich_vs_3$pathway_id,]
+table(enrich_1$functional_subcategory)
+
+
+##############################
+
+## deplated vis 2& 3
+
+df_1_dep_vs_2 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster1_vs_2" & df_func_sig_extra$Cluster1_vs_2 == "Depleted" ,]
+
+df_1_dep_vs_3 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster1_vs_3" & df_func_sig_extra$Cluster1_vs_3 == "Depleted" ,]
+
+table(df_1_dep_vs_2$pathway_id %in% df_1_dep_vs_3$pathway_id)
+# FALSE  TRUE 
+#   46    14 
+   
+# extreure els ID
+df_1_dep_vs_2$pathway_id[df_1_dep_vs_2$pathway_id %in% df_1_dep_vs_3$pathway_id]
+
+
+
+depl_1 <- df_1_dep_vs_2[df_1_dep_vs_2$pathway_id %in% df_1_dep_vs_3$pathway_id,]
+table(depl_1$functional_subcategory)
+
+######################## 
+```
+
+
+## CLUSTER2 
+```{r}
+# Extracio + comptatge de enriquit / daplated global. 1 cluster vs els altre dos
+
+df_func_sig_extra
+
+
+# CLUSTER 2
+## enriched vis 1& 3
+
+df_2_enrich_vs_1 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster1_vs_2" & df_func_sig_extra$Cluster2_vs_1 == "Enriched" ,]
+
+df_2_enrich_vs_3 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster2_vs_3" & df_func_sig_extra$Cluster2_vs_3 == "Enriched" ,]
+
+table(df_2_enrich_vs_1$pathway_id %in% df_2_enrich_vs_3$pathway_id)
+# FALSE  TRUE 
+#   12    48 
+   
+# extreure els ID
+df_2_enrich_vs_1$pathway_id[df_2_enrich_vs_1$pathway_id %in% df_2_enrich_vs_3$pathway_id]
+enrich_2 <- df_2_enrich_vs_1[df_2_enrich_vs_1$pathway_id %in% df_2_enrich_vs_3$pathway_id,]
+table(enrich_2$functional_subcategory)
+
+
+
+##############################
+
+## deplated vis 2& 3
+
+df_2_dep_vs_1 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster1_vs_2" & df_func_sig_extra$Cluster2_vs_1 == "Depleted" ,]
+
+df_2_dep_vs_3 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster2_vs_3" & df_func_sig_extra$Cluster2_vs_3 == "Depleted" ,]
+
+table(df_2_dep_vs_1$pathway_id %in% df_2_dep_vs_3$pathway_id)
+# FALSE  TRUE 
+#     51    26 
+   
+# extreure els ID
+df_2_dep_vs_1$pathway_id[df_2_dep_vs_1$pathway_id %in% df_2_dep_vs_3$pathway_id]
+
+
+depl_2 <- df_2_dep_vs_1[df_2_dep_vs_1$pathway_id %in% df_2_dep_vs_3$pathway_id,]
+table(depl_2$functional_subcategory)
+
+######################## 
+```
+
+
+## CLUSTER3 
+```{r}
+# Extracio + comptatge de enriquit / daplated global. 1 cluster vs els altre dos
+
+df_func_sig_extra
+
+
+# CLUSTER 3
+## enriched vis 1& 3
+
+df_3_enrich_vs_1 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster1_vs_3" & df_func_sig_extra$Cluster3_vs_1 == "Enriched" ,]
+
+df_3_enrich_vs_2 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster2_vs_3" & df_func_sig_extra$Cluster3_vs_2 == "Enriched" ,]
+
+table(df_3_enrich_vs_1$pathway_id %in% df_3_enrich_vs_2$pathway_id)
+# FALSE  TRUE 
+#  105    28 
+   
+# extreure els ID
+df_3_enrich_vs_1$pathway_id[df_3_enrich_vs_1$pathway_id %in% df_3_enrich_vs_2$pathway_id]
+
+enrich_3 <- df_3_enrich_vs_1[df_3_enrich_vs_1$pathway_id %in% df_3_enrich_vs_2$pathway_id,]
+table(enrich_3$functional_subcategory)
+
+##############################
+
+## deplated vis 2& 3
+
+df_3_dep_vs_1 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster1_vs_3" & df_func_sig_extra$Cluster3_vs_1 == "Depleted" ,]
+
+df_3_dep_vs_2 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster2_vs_3" & df_func_sig_extra$Cluster3_vs_2 == "Depleted" ,]
+
+table(df_3_dep_vs_1$pathway_id %in% df_3_dep_vs_2$pathway_id)
+# FALSE  TRUE 
+#  19    71 
+   
+# extreure els ID
+df_3_dep_vs_1$pathway_id[df_3_dep_vs_1$pathway_id %in% df_3_dep_vs_2$pathway_id]
+
+
+depl_3 <- df_3_dep_vs_1[df_3_dep_vs_1$pathway_id %in% df_3_dep_vs_2$pathway_id,]
+table(depl_3$functional_subcategory)
+
+######################## 
+```
+
+
+
+
+
+# 6 PLOT
+## 6.1 HEATMAP TOP 25 GLOBAL
+
+TOP 10 absolut de cadascun dels clusters (independement si es respecte un dels altres dos clusters, o contre els dos)
+
+
+
+```{r}
+########## seleccio  TOP
+
+# 1 Unio resultats
+
+table(df_func_sig_extra$functional_subcategory)
+
+
+df_func_sig_extra <- df_func_sig_extra[order(abs(df_func_sig_extra$lfc), decreasing = T), ]
+table(duplicated(df_func_sig_extra$pathway_id))
+
+df_func_sig_extra_top25 <- df_func_sig_extra[1:31,]
+res_sig_top_all <- c(df_func_sig_extra_top25$Pathway )
+
+table(duplicated(res_sig_top_all))
+# FALSE  TRUE 
+#   25     6 
+```
+
+```{r}
+## Preparació taula abundancia
+
+table(combined$function_clean %in% res_sig_top_all)
+table(res_sig_top_all  %in% combined$function_clean)
+# FALSE  TRUE 
+#     2    29 
+
+# en falten dos
+res_sig_top_all[!res_sig_top_all  %in% colnames(otu_table)]
+# [1] "PYRIDOXSYN-PWY: pyridoxal 5-phosphate biosynthesis I"                    
+# [2] "PWY0-845: superpathway of pyridoxal 5-phosphate biosynthesis and salvage"
+combined[grep("PYRIDOXSYN", combined$function_clean), ]
+# PWY0-845: superpathway of pyridoxal 5'-phosphate biosynthesis and salvage 
+# PYRIDOXSYN-PWY: pyridoxal 5'-phosphate biosynthesis I
+
+combined$function_clean[combined$function_clean == "PWY0-845: superpathway of pyridoxal 5'-phosphate biosynthesis and salvage"] <- "PWY0-845: superpathway of pyridoxal 5-phosphate biosynthesis and salvage"
+ 
+
+combined$function_clean[combined$function_clean == "PYRIDOXSYN-PWY: pyridoxal 5'-phosphate biosynthesis I"] <- "PYRIDOXSYN-PWY: pyridoxal 5-phosphate biosynthesis I"
+
+table(res_sig_top_all  %in% combined$function_clean)
+# TRUE 
+#   31 
+
+# 3 
+otu_table <- as.data.frame(combined)
+rownames(otu_table) <- otu_table$function_clean
+otu_table$function_clean <- NULL
+otu_table <- as.data.frame(t(otu_table))
+
+
+# 4 selecció abundancia
+table(colnames(otu_table) %in% res_sig_top_all)
+table(res_sig_top_all  %in% colnames(otu_table))
+
+
+
+otu_table_sel <- otu_table[colnames(otu_table) %in% res_sig_top_all]
+
+otu_table_sel
+
+
+# selecionar mostres ok
+otu_table_sel <- otu_table_sel[rownames(otu_table_sel) %in% rownames(meta),]
+
+```
+
+
+```{r}
+# calcular la mitjana de cadascun dels GO per cluster
+
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+# Suposem que:
+# - 'otu_table_sel' taula d'abundància (files = gèneres, columnes = mostres)
+# - 'data_sample_cluster' és una taula amb les mostres i el seu clúster
+
+
+# dades cluster
+
+meta$ID <- rownames(meta)
+data_sample_cluster <- meta[,c("ID"   ,"Cluster_aju")]
+
+
+# 1. Primer, passem de wide a long. taula cada genere, amb la seva abundancia per pacient i cluster
+abund_long <- otu_table_sel %>%
+  rownames_to_column(var = "ID") %>%
+  pivot_longer(-ID, names_to = "pathway", values_to = "Abundance")
+
+# 2. Afegim la informació del clúster
+abund_long <- abund_long %>%
+  left_join(data_sample_cluster, by = "ID")  # sample_info ha de tenir columnes ID i Cluster
+
+
+
+table(abund_long$ID %in% data_sample_cluster$ID)
+
+
+# 3. Calculem l'abundància mitjana per path i clúster
+abund_cluster_mean <- abund_long %>%
+  group_by(pathway, Cluster_aju) %>%
+  summarise(MeanAbundance = mean(Abundance, na.rm = TRUE))
+
+
+
+
+# Ara escalar per cada pathway
+abund_cluster_scaled <- abund_cluster_mean %>%
+  group_by(pathway) %>%
+  mutate(ScaledAbundance = scale(MeanAbundance)) %>%
+  ungroup()
+
+
+n_distinct(abund_long$pathway) # 25
+```
+
+
+
+```{r fig.height= 40, fig.width= 10 }
+# HEATMAP OPCIO 2 - TOTS ELS GENERES
+abund_cluster_scaled
+
+library(
+RColorBrewer)
+
+my_colors <-  brewer.pal(10, 'RdBu')
+my_colors <- c("#a39dbf", "#FFFFFF", "salmon3") # Vermell, blanc, blau
+custom_palette <- colorRampPalette(my_colors)
+generated_colors <- custom_palette(10) # Generar 10 colors
+ border_color = 'grey93'
+
+# Transformar les dades en una matriu de genèrics per clusters
+# Reformar les dades en un format adequat
+heatmap_data <- abund_cluster_scaled %>%
+  dplyr::select(pathway, Cluster_aju, ScaledAbundance) %>%  # Selecciona les columnes adequades
+  tidyr::spread(key = Cluster_aju, value = ScaledAbundance) %>%  # Transforma les dades a format matriu
+  column_to_rownames(var = "pathway")  # Converteix "pathway" en noms de files
+
+# Visualitza les dades reformades
+head(heatmap_data)
+ 
+ title<- "Heatmap"
+
+ heatmap_data_t <- t(heatmap_data)
+```
+
+
+```{r}
+library(pheatmap)
+library(ComplexHeatmap)
+
+#jpeg(paste0("1_Heatmap_top25_pathway_cluster_norm.jpeg"),width=9,height=5,units="in",res=400)
+pheatmap::pheatmap(as.matrix(heatmap_data), 
+         cellwidth = 10,
+         cellheight = 10,
+         fontsize = 7,
+         cluster_rows = TRUE,
+         cluster_cols = FALSE,
+         clustering_distance_cols = 'euclidean',
+         clustering_distance_rows = 'euclidean',
+         cutree_rows = 1,
+         fontsize_number = 7,
+         number_color = "black",
+         border_color = border_color,
+         treeheight_row = 0,
+         treeheight_col = 0,
+         col = generated_colors,
+         scale = "column",
+         angle_col = "45"
+)
+
+#
+dev.off()
+
+
+
+```
+
+## 6.2 HEATMAP - TOP CLUSTER
+
+TOP 10 absolut de cadascun dels clusters (independement si es respecte un dels altres dos clusters, o contre els dos)
+
+
+
+
+
+```{r}
+
+# df_sep_sig_extra <- df_sep_sig_extra[order(abs(df_sep_sig_extra$lfc), decreasing = T), ]
+# table(duplicated(df_sep_sig_extra$pathway_id))
+# 
+# df_sep_sig_extra_top25 <- df_sep_sig_extra[1:46,]
+# res_sig_top_all <- c(df_sep_sig_extra_top25$Pathway )
+# 
+# table(duplicated(res_sig_top_all))
+# # FALSE  TRUE 
+# #  25    21 
+
+
+
+#### seleccio 2 top segons cluster
+
+
+############# 1 vs 2
+df_sep_sig_extra_1vs2 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster1_vs_2",]
+df_sep_sig_extra_1vs2 <- df_sep_sig_extra_1vs2[order((df_sep_sig_extra_1vs2$lfc), decreasing = F), ]
+df_sep_sig_extra_1vs2_top5 <- df_sep_sig_extra_1vs2[1:5,]  
+
+
+df_sep_sig_extra_2vs1 <- df_sep_sig_extra_1vs2[order((df_sep_sig_extra_1vs2$lfc), decreasing = T), ]
+df_sep_sig_extra_2vs1_top5 <- df_sep_sig_extra_2vs1[1:5,]
+
+
+############# 1 vs 3
+df_sep_sig_extra_1vs3 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster1_vs_3",]
+df_sep_sig_extra_1vs3 <- df_sep_sig_extra_1vs3[order((df_sep_sig_extra_1vs3$lfc), decreasing = F), ]
+df_sep_sig_extra_1vs3_top5 <- df_sep_sig_extra_1vs3[1:5,]  
+
+
+df_sep_sig_extra_3vs1 <- df_sep_sig_extra_1vs3[order((df_sep_sig_extra_1vs3$lfc), decreasing = T), ]
+df_sep_sig_extra_3vs1_top5 <- df_sep_sig_extra_3vs1[1:5,]
+
+
+
+############# 2 vs 3
+df_sep_sig_extra_2vs3 <- df_func_sig_extra[df_func_sig_extra$comparison == "Cluster2_vs_3",]
+df_sep_sig_extra_2vs3 <- df_sep_sig_extra_2vs3[order((df_sep_sig_extra_2vs3$lfc), decreasing = F), ]
+df_sep_sig_extra_2vs3_top5 <- df_sep_sig_extra_2vs3[1:5,]  
+
+
+df_sep_sig_extra_3vs2 <- df_sep_sig_extra_2vs3[order((df_sep_sig_extra_2vs3$lfc), decreasing = T), ]
+df_sep_sig_extra_3vs2_top5 <- df_sep_sig_extra_3vs2[1:5,]
+
+
+
+
+### unio
+
+df_sep_sig_extra_top30 <- rbind(df_sep_sig_extra_1vs2_top5, df_sep_sig_extra_1vs3_top5, df_sep_sig_extra_2vs1_top5, df_sep_sig_extra_3vs1_top5, df_sep_sig_extra_2vs3_top5, df_sep_sig_extra_3vs2_top5)
+
+
+
+
+res_sig_top_all <- c(df_sep_sig_extra_top30$Pathway )
+
+table(duplicated(res_sig_top_all))
+# FALSE  TRUE 
+#    22     8 
+```
+
+
+```{r}
+
+table(combined$function_clean %in% res_sig_top_all)
+table(res_sig_top_all  %in% combined$function_clean)
+# TRUE 
+#   30
+
+# en falten dos
+res_sig_top_all[!res_sig_top_all  %in% colnames(otu_table)]
+# [1] "PYRIDOXSYN-PWY: pyridoxal 5-phosphate biosynthesis I"                    
+# [2] "PWY0-845: superpathway of pyridoxal 5-phosphate biosynthesis and salvage"
+combined[grep("PYRIDOXSYN", combined$function_clean), ]
+# PWY0-845: superpathway of pyridoxal 5'-phosphate biosynthesis and salvage 
+# PYRIDOXSYN-PWY: pyridoxal 5'-phosphate biosynthesis I
+
+combined$function_clean[combined$function_clean == "PWY0-845: superpathway of pyridoxal 5'-phosphate biosynthesis and salvage"] <- "PWY0-845: superpathway of pyridoxal 5-phosphate biosynthesis and salvage"
+ 
+
+combined$function_clean[combined$function_clean == "PYRIDOXSYN-PWY: pyridoxal 5'-phosphate biosynthesis I"] <- "PYRIDOXSYN-PWY: pyridoxal 5-phosphate biosynthesis I"
+
+table(res_sig_top_all  %in% combined$function_clean)
+# TRUE 
+#   30
+
+# 3 
+otu_table <- as.data.frame(combined)
+rownames(otu_table) <- otu_table$function_clean
+otu_table$function_clean <- NULL
+otu_table <- as.data.frame(t(otu_table))
+
+
+# 4 selecció abundancia
+table(colnames(otu_table) %in% res_sig_top_all)
+table(res_sig_top_all  %in% colnames(otu_table))
+
+
+
+otu_table_sel <- otu_table[colnames(otu_table) %in% res_sig_top_all]
+
+otu_table_sel
+
+
+# selecionar mostres ok
+otu_table_sel <- otu_table_sel[rownames(otu_table_sel) %in% rownames(meta),]
+
+
+
+```
+
+
+```{r}
+# calcular la mitjana de cadascun dels GO per cluster
+
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+# Suposem que:
+# - 'otu_table_sel' taula d'abundància (files = gèneres, columnes = mostres)
+# - 'data_sample_cluster' és una taula amb les mostres i el seu clúster
+
+
+# dades cluster
+
+meta$ID <- rownames(meta)
+data_sample_cluster <- meta[,c("ID"   ,"Cluster_aju")]
+
+
+# 1. Primer, passem de wide a long. taula cada genere, amb la seva abundancia per pacient i cluster
+abund_long <- otu_table_sel %>%
+  rownames_to_column(var = "ID") %>%
+  pivot_longer(-ID, names_to = "pathway", values_to = "Abundance")
+
+# 2. Afegim la informació del clúster
+abund_long <- abund_long %>%
+  left_join(data_sample_cluster, by = "ID")  # sample_info ha de tenir columnes ID i Cluster
+
+
+
+table(abund_long$ID %in% data_sample_cluster$ID)
+
+
+# 3. Calculem l'abundància mitjana per path i clúster
+abund_cluster_mean <- abund_long %>%
+  group_by(pathway, Cluster_aju) %>%
+  summarise(MeanAbundance = mean(Abundance, na.rm = TRUE))
+
+
+
+
+# Ara escalar per cada pathway
+abund_cluster_scaled <- abund_cluster_mean %>%
+  group_by(pathway) %>%
+  mutate(ScaledAbundance = scale(MeanAbundance)) %>%
+  ungroup()
+
+
+n_distinct(abund_long$pathway) # 22
+```
+
+### heatmap basic
+
+```{r fig.height= 40, fig.width= 10 }
+# HEATMAP OPCIO 2 - TOTS ELS GENERES
+abund_cluster_scaled
+
+library(
+RColorBrewer)
+
+my_colors <-  brewer.pal(10, 'RdBu')
+my_colors <- c("#a39dbf", "#FFFFFF", "salmon3") # Vermell, blanc, blau
+custom_palette <- colorRampPalette(my_colors)
+generated_colors <- custom_palette(10) # Generar 10 colors
+ border_color = 'grey93'
+
+# Transformar les dades en una matriu de genèrics per clusters
+# Reformar les dades en un format adequat
+heatmap_data <- abund_cluster_scaled %>%
+  dplyr::select(pathway, Cluster_aju, ScaledAbundance) %>%  # Selecciona les columnes adequades
+  tidyr::spread(key = Cluster_aju, value = ScaledAbundance) %>%  # Transforma les dades a format matriu
+  column_to_rownames(var = "pathway")  # Converteix "pathway" en noms de files
+
+# Visualitza les dades reformades
+head(heatmap_data)
+ 
+ title<- "Heatmap"
+
+ heatmap_data_t <- t(heatmap_data)
+```
+
+
+```{r}
+library(pheatmap)
+library(ComplexHeatmap)
+
+#jpeg(paste0("1_Heatmap_top25_pathway_cluster_norm.jpeg"),width=9,height=5,units="in",res=400)
+pheatmap::pheatmap(as.matrix(heatmap_data), 
+         cellwidth = 10,
+         cellheight = 10,
+         fontsize = 7,
+         cluster_rows = TRUE,
+         cluster_cols = FALSE,
+         clustering_distance_cols = 'euclidean',
+         clustering_distance_rows = 'euclidean',
+         cutree_rows = 1,
+         fontsize_number = 7,
+         number_color = "black",
+         border_color = border_color,
+         treeheight_row = 0,
+         treeheight_col = 0,
+         col = generated_colors,
+         scale = "column",
+         angle_col = "45"
+)
+
+#dev.off()
+
+
+
+```
+
+
+
+
+### heatmap + categoria
+
+```{r}
+
+# heatmap amb subcategories.
+
+# prep subcategoria:
+id_path <- rownames(heatmap_data)
+table(id_path %in% df_func_sig_extra$Pathway)
+
+categories <- df_func_sig_extra[df_func_sig_extra$Pathway %in% id_path,]
+
+#categories <- categories[,c(1:3,8:9)] ?????
+  
+categories_unique <- categories[!duplicated(categories$Pathway), ]
+
+
+categories_unique <- categories_unique[match(rownames(heatmap_data), categories_unique$Pathway), ]
+rownames(categories_unique) <- categories_unique$Pathway
+
+categories_unique_sel <- categories_unique[,c(2,11)]
+rownames(categories_unique_sel) <- categories_unique_sel$Pathway
+categories_unique_sel$Pathway <- NULL
+```
+
+```{r}
+annotation_colors <- list(
+  functional_category = c(
+    "Biosynthesis" = "salmon3",
+    "Degradation/Utilization/Assimilation" = "#E37E00FF",
+    "Generation of Precursor Metabolites and Energy" = "#D9AD29FF",
+    "Macromolecule Modification" = "#66915d"
+  )
+)
+
+heatmap_matrix <- as.matrix(heatmap_data)
+
+```
+
+```{r}
+
+# heatmap
+#jpeg(paste0("1_Heatmap_top25_pathway_cluster2_norm_concat.jpeg"),width=9,height=5,units="in",res=400)
+pheatmap(heatmap_matrix,
+         cellwidth = 10,
+         cellheight = 10,
+         fontsize = 7,
+         cluster_rows = TRUE,
+         cluster_cols = FALSE,
+         clustering_distance_cols = 'euclidean',
+        clustering_distance_rows = 'euclidean',
+         cutree_rows = 1,
+         fontsize_number = 7,
+         number_color = "black",
+         border_color = border_color,
+         treeheight_row = 1,
+         treeheight_col = 0,
+         col = generated_colors,
+         scale = "column",
+         angle_col = "45",
+         annotation_row = categories_unique_sel,  
+         annotation_colors = annotation_colors,
+         annotation_names_row = F)
+#dev.off()
+```
+
+### heatmap + subcategoria
+
+```{r}
+
+# heatmap amb subcategories.
+
+categories_unique_sel <- categories_unique[,c(2,12)]
+rownames(categories_unique_sel) <- categories_unique_sel$Pathway
+categories_unique_sel$Pathway <- NULL
+
+
+```
+
+```{r}
+
+table(categories_unique_sel$functional_subcategory)
+
+annotation_colors <- list(
+  functional_subcategory = c(
+    "Alcohol Degradation"             =  "#D9AD29FF",
+    "Amine and Polyamine Degradation"                  = "#6658a3",
+    "Amino Acid Biosynthesis"                   = "#241c47",
+    "Amino Acid Degradation"                 = "#aaa3c9",
+    "Aromatic Compound Biosynthesis"                    = "#1b9e77",
+    "Carbohydrate Biosynthesis"= "salmon3",
+    "Carbohydrate Degradation"          = "#d95f02",
+    "Cofactor, Carrier, and Vitamin Biosynthesis"           = "#a6cee3" ,
+    "Fatty Acid and Lipid Biosynthesis"                               = "#39692FFF",
+    "Polyprenyl Biosynthesis"                    = "#51151FFF",
+    "Respiration"     = "#ffed6f",
+    "Secondary Metabolite Biosynthesis"                             = "#8a3e4b"   )
+)
+
+
+
+
+
+ann_colors <- list(
+  functional_subcategory_new = c(
+    "Alcohol Degradation"                       = "#9e9ac8",  
+    "Amine and Polyamine Biosynthesis"           = "#1f78b4",
+    "Amine and Polyamine Degradation"            = "#a6cee3",
+    "Amino Acid Biosynthesis"                    = "#33a02c",
+    "Amino Acid Degradation"                     = "#b2df8a",
+    "Aromatic Compound Biosynthesis"             = "#D9AD29FF",
+    "Aromatic Compound Degradation"              = "#ff7f00",
+    "C1 Compound Utilization and Assimilation"   = "#6a3d9a",
+    "Carbohydrate Biosynthesis"                  = "#6658a3",
+    "Carbohydrate Degradation"                   = "#241c47",
+    "Carboxylate Degradation"                    = "#1b9e77",
+    "Cell Structure Biosynthesis"                = "#ffff99",
+    "Cofactor, Carrier, and Vitamin Biosynthesis"= "salmon3",
+    "Fatty Acid and Lipid Biosynthesis"          = "#d95f02",
+    "Fatty Acid and Lipid Degradation"           = "#E37E00FF",
+    "Fermentation"                               = "#39692FFF",
+    "Inorganic Nutrient Metabolism"              = "#fb8072",
+    "Nucleoside and Nucleotide Biosynthesis"     = "#8a3e4b",
+    "Nucleoside and Nucleotide Degradation"      = "#fdb462",
+    "Other"                                      = "#b3de69",
+    "Secondary Metabolite Biosynthesis"          = "#ccebc5",
+    "Secondary Metabolite Degradation"           = "#ffed6f",
+    "Superpathways"                              = "#1f78b4",
+    "TCA cycle"                                  = "#a6cee3"
+ 
+  )
+)
+
+
+```
+
+```{r}
+
+
+
+# heatmap
+jpeg(paste0("1_Heatmap_top5_pathway_cluster_subcateg_concat.jpeg"),width=9,height=5,units="in",res=400)
+pheatmap(heatmap_data,
+         cellwidth = 10,
+         cellheight = 10,
+         fontsize = 7,
+         cluster_rows = TRUE,
+         cluster_cols = FALSE,
+         clustering_distance_cols = 'euclidean',
+        clustering_distance_rows = 'euclidean',
+         cutree_rows = 1,
+         fontsize_number = 7,
+         number_color = "black",
+         border_color = border_color,
+         treeheight_row = 1,
+         treeheight_col = 0,
+         col = generated_colors,
+         scale = "column",
+         angle_col = 45,
+         annotation_row = categories_unique_sel,  
+         annotation_colors = annotation_colors,
+         annotation_names_row = F)
+dev.off()
+```
+
+

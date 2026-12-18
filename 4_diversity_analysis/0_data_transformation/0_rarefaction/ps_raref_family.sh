@@ -1,0 +1,11 @@
+#!/bin/bash
+
+#$ -cwd
+#$ -N psraref_fam
+#$ -l mf=350G
+#$ -j y
+#$ -o log_ps_rarefied_BEC_family.txt
+
+module load apps/R-4.1.2
+Rscript /mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/0_rarefaction/GCAT_rarefied_ps_family.R
+

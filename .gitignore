@@ -1,0 +1,35 @@
+# Safety net: data files must never be committed (the copy script already excludes them)
+data/
+*.fastq*
+*.fq*
+*.bam
+*.sam
+*.kreport*
+*.kraken*
+*.biom
+*.tsv
+*.csv
+*.txt
+*.xlsx
+*.xls
+*.rds
+*.RData
+*.Rdata
+*.rda
+*.h5
+*.pkl
+*.parquet
+*.gz
+*.zip
+*.html
+*_cache/
+*_files/
+
+# Environment / IDE
+.Rhistory
+.Rproj.user/
+.ipynb_checkpoints/
+__pycache__/
+.snakemake/
+.DS_Store
+.env

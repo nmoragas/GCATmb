@@ -1,0 +1,487 @@
+---
+title: "Diversity analysis"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+
+# ÍNDEX
+
+# Llibreries
+
+```{r include=FALSE}
+
+
+library(phyloseq)
+library(zCompositions)
+
+library(compositions)
+library(vegan)
+library(ecodist)
+library(microbiome)
+library(ggplot2)
+library(ggrepel)
+
+
+```
+
+
+```{r}
+
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/3_diversity_analysis")
+
+# colours
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+colour <- c( "lightgrey", "#a39dbf") 
+```
+
+
+
+################################
+# Càrrega de les dades  
+################################
+
+
+## for alpha diversity
+
+
+```{r}
+# rarefracted data:
+
+data_dir <- "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/0_rarefaction/"
+
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_phylum.rds"))
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_family.rds"))
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_genus.rds"))
+
+abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_specie.rds"))
+
+
+```
+
+
+
+
+## for beta diversity
+```{r}
+# load data
+
+# clr_abund<- readRDS("0_data_transformation/clr_phylum.rds")
+# clr_abund<-readRDS("0_data_transformation/clr_family.rds")
+# clr_abund<-readRDS("0_data_transformation/clr_genus.rds")
+
+
+clr_abund<-readRDS("0_data_transformation/clr_species.rds")
+```
+
+
+################################
+# DATA PREPARATION
+################################
+
+
+```{r}
+
+# VARIABLES
+covariates <- data.frame(sample_data(abund_rare))
+
+
+#opcio all
+Questionari1 <- read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/questionari_nivell1.csv", sep=";", header = T)  
+Questionari1$entity_id <-gsub("^=E","E", Questionari1$entity_id)
+
+## select GCATmb patients:
+
+table(Questionari1$entity_id %in% covariates$entity_id)
+Questionari1 <- Questionari1[Questionari1$entity_id %in% covariates$entity_id,]
+
+## ordenar
+identical(Questionari1$entity_id , covariates$entity_id)
+Questionari1 <- Questionari1[match(covariates$entity_id, Questionari1$entity_id),]
+
+
+rownames(Questionari1) <- rownames(covariates)
+
+Questionari1
+
+table(Questionari1$ACTIVIDAD_FISICA_LIBRE_DEPORTE_REGULAR)
+table(is.na(Questionari1$ACTIVIDAD_FISICA_LIBRE_DEPORTE_REGULAR))
+
+
+# TENSION ARTERIAL
+
+# tensioarterial <- read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/ta_nivell1.csv", sep=";", header = T)  
+# tensioarterial$entity_id <-gsub("^=E","E", tensioarterial$entity_id)
+# 
+# table(tensioarterial$entity_id %in% covariates$entity_id)
+# tensioarterial <- tensioarterial[tensioarterial$entity_id %in% covariates$entity_id,]
+# 
+# ## ordenar
+# identical(tensioarterial$entity_id , covariates$entity_id)
+# tensioarterial <- tensioarterial[match(covariates$entity_id, tensioarterial$entity_id),]
+# 
+# 
+# rownames(tensioarterial) <- rownames(covariates)
+# 
+# table(tensioarterial$hypertension)
+# table(is.na(tensioarterial$hypertension))
+
+levels(factor(covariates$Sex))
+
+```
+
+
+
+
+###########################################
+#      alpha/beta DIVERSITY - binary variables
+###########################################
+
+
+## prep dades
+
+```{r}
+#
+# scirp tot variables binaries
+covariates_binaries <- covariates[c(2,13,14,20:32, 36:51)]
+
+
+# no=0, yes=1 / male=0 - Female=1
+
+covariates_binaries$adenoma_polyp <- as.character(covariates_binaries$adenoma_polyp)
+covariates_binaries$adenoma_polyp[covariates_binaries$adenoma_polyp == "no"] <- "No"
+covariates_binaries$adenoma_polyp[covariates_binaries$adenoma_polyp == "yes"] <- "Yes"
+
+
+
+covariates_binaries$cancer <- as.character(covariates_binaries$cancer)
+covariates_binaries$cancer[covariates_binaries$cancer == "no"] <- "No"
+covariates_binaries$cancer[covariates_binaries$cancer == "yes"] <- "Yes"
+
+
+covariates_binaries$Sex <- as.character(covariates_binaries$Sex)
+covariates_binaries$Sex[covariates_binaries$Sex == "Female"] <- 1
+covariates_binaries$Sex[covariates_binaries$Sex == "Male"] <- 0
+
+
+
+# no=0, yes=1 / male=0 - Female=1
+covariates_binaries[] <- lapply(covariates_binaries, function(x) ifelse(x == "No", 0, x))
+covariates_binaries <- as.data.frame(lapply(covariates_binaries, type.convert, as.is = TRUE))
+covariates_binaries[] <- lapply(covariates_binaries, function(x) ifelse(x == "Yes", 1, x))
+covariates_binaries <- as.data.frame(lapply(covariates_binaries, type.convert, as.is = TRUE))
+covariates_binaries[] <- lapply(covariates_binaries, function(x) ifelse(is.na(x), 0, x))
+covariates_binaries <- as.data.frame(lapply(covariates_binaries, type.convert, as.is = TRUE))
+covariates_binaries
+
+
+covariates_binaries$hypertension <- tensioarterial$hypertension
+
+
+```
+
+
+## calcul
+
+Fet amb qsub beta_alfa_sp_biniomal.sh 
+
+El calcul de adonis2 amb permutació 9999, tarda molt
+
+```{r}
+
+# LOOP CALCUL - script: beta_alfa_sp_biniomal.R
+
+# Inicialitzar un dataframe buit per emmagatzemar els resultats
+result_table <- data.frame()
+
+# Obtenir la matriu d'abundàncies i calcular els índexs 
+
+
+
+
+## ALPHA DIVERSITY
+abund <- t(otu_table(abund_rare))
+
+
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+
+
+
+## BETA DIVERSITY
+#calcul beta diversity - eucleadean distance
+
+
+clr_dist <- vegan::vegdist(clr_abund, method = "euclidean") 
+K_abund  <- Linear(clr_abund,cos.norm = F)
+
+
+
+# Bucle per cada variable de covariates
+for (var_name in colnames(covariates_binaries)) {
+  # Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_binaries[[var_name]], shannon = shannon_index, Chao = chao1_index)
+
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value
+
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value
+
+  
+# BETA DIVERSITY
+# permanova <- pairwise.perm.manova(clr_dist, covariates_binaries[[var_name]],nperm=1000, p.method = "fdr")
+# pairwise.adonis(euclidean_dist_specie, factors = meta_data$AgeGroup, p.adjust.m = "bonferroni")
+# p_value_permanova <- permanova$p.value
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates_binaries[[var_name]]) ,p.adjust.m = "fdr",permutations=9999) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+
+
+  
+  
+# SPEARMAN CORRELATION  
+  # Convertir la variable a numèrica
+  data$var_numeric <- as.numeric(factor(data$var))
+
+  # Calcular la correlació de Spearman per Shannon
+  spearman_result <- cor.test(data$var_numeric, data$shannon, method = "spearman")
+  correlation_spearman <- spearman_result$estimate
+  p_value_spearman <- spearman_result$p.value
+
+  
+# DF FINAL  
+  # Afegir els resultats al dataframe final
+  result_table <- rbind(result_table, data.frame(
+    Variable = var_name,
+    pvalue_shannon = p_value_shannon,
+    pvalue_chao = p_value_chao,
+    pvalue_adonis = p.value_adonis,
+    correlation_spearman = correlation_spearman,
+    p_value_spearman = p_value_spearman
+  ))
+}
+
+# Mostrar el dataframe resultant
+print(result_table)
+
+saveRDS(result_table, "result_table_sp.rds")
+```
+```{r}
+
+result_table <- readRDS("result_table_sp.rds")
+result_table <- readRDS("result_table_genus.rds")
+result_table
+
+
+
+
+  # Calcular la correlació de Spearman per Shannon
+  spearman_result <- cor.test(data$var_numeric, data$shannon, method = "spearman")
+  correlation_spearman <- spearman_result$estimate
+  p_value_spearman_adonis <- spearman_result$p.value
+
+```
+####################### proba heat map
+
+```{r}
+
+# ALPHA DIVERSITY - heatmap
+
+
+# 1 - alpha diversity indeces
+abund <- t(otu_table(abund_rare))
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+
+
+# 2 - regressio lineal variable ~ alpha diversity
+## regressions lineals per cada variable independent (clínica) amb la diversitat alfa com a variable dependent. Això donarà un coeficient que representa si l'efecte és positiu o negatiu (color blau o vermell al heatmap).
+
+#The heatmap depicts the normalized linear regression coefficients for the associations of clinical variables with Shannon and Inverse Simpson alpha-diversity
+
+matrix_of_coefficients <- data_frame()
+
+for (var_name in colnames(covariates_binaries)) {
+# Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_binaries[[var_name]], shannon = shannon_index, Chao = chao1_index, batch = covariates$batch)
+   data <- data.frame(var = covariates_binarie$Obesity, shannon = shannon_index, Chao = chao1_index, batch = covariates$batch)
+
+## model
+fit_shannon <- lm(shannon ~ var + batch, data = data)
+fit_chao <- lm(Chao ~ var + batch, data = data)
+
+summary(fit_shannon)$coefficients
+summary(fit_chao)$coefficients
+
+
+as.data.frame(fit_shannon$coefficients)
+## extreure coeficients
+
+coef_shannon <- as.data.frame(fit_shannon$coefficients[2])
+coef_chao <- as.data.frame(fit_chao$coefficients[2])
+
+#pvalue
+pvalue_coef_shannon <- as.data.frame(summary(fit_shannon)$coefficients)[2,]
+pvalue_coef_chao <- as.data.frame(summary(fit_chao)$coefficients)[2,]
+
+
+
+
+## matriu de coefficients
+matrix_of_coefficients <- rbind(matrix_of_coefficients, data.frame(
+  variable = "var_name_batch",
+  shannon_coef = coef_shannon$`fit_shannon$coefficients`,
+  shannon_coef_pvalue = pvalue_coef_shannon$`Pr(>|t|)`,
+  chao_coef = coef_chao$`fit_chao$coefficients[2]`,
+    chao_coef_pvalue = pvalue_coef_chao$`Pr(>|t|)`
+))
+
+}
+
+matrix_of_coefficients
+# 3 -Normalitzar coeficients
+## Heatmap de coeficients normalitzats:  normalitzar (entre -1 i 1) El color vermell= - , blau = +.
+
+library(pheatmap)
+
+
+# Normalitzar els coeficients de Shannon i chao - ormalized linear regression coefficients 
+#
+normalize <- function(x) {
+  # Reescalar els valors a l'interval [-1, 1] mantenint els signes
+  2 * (x - min(x)) / (max(x) - min(x)) - 1
+}
+
+
+
+
+matrix_of_coefficients$coef_shannon_normalized <- as.numeric(normalize(matrix_of_coefficients$shannon_coef))
+matrix_of_coefficients$coef_chao__normalized <- as.numeric(normalize(matrix_of_coefficients$chao_coef))
+
+rownames(matrix_of_coefficients) <- matrix_of_coefficients$variable
+
+
+
+
+# Crear el heatmap
+pheatmap(as.matrix(matrix_of_coefficients[, c("coef_shannon_normalized", "coef_chao__normalized")]),
+         color = colorRampPalette(c("red", "white", "blue"))(50),
+         cluster_cols = FALSE,
+         cluster_rows = T,
+         show_rownames = TRUE,
+         display_numbers = TRUE)
+
+########### estuic per aqui. fer per totes les variables, ordenar sense el clustering, posar * de pvalue.
+### bar plot per R2 de permanova (beta diversity)
+```
+
+
+
+###########################################
+#      alpha/beta DIVERSITY - cate
+###########################################
+
+
+```{r}
+
+########################## estic per aqui pendent preparar dades covariables
+
+# LOOP CALCUL
+
+# Inicialitzar un dataframe buit per emmagatzemar els resultats
+result_table_categorical <- data.frame()
+
+# Obtenir la matriu d'abundàncies i calcular els índexs 
+
+
+
+
+## ALPHA DIVERSITY
+abund <- t(otu_table(abund_rare))
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+
+
+
+## BETA DIVERSITY
+#calcul beta diversity - eucleadean distance
+
+
+clr_dist <- vegan::vegdist(clr_abund, method = "euclidean") 
+K_abund  <- Linear(clr_abund,cos.norm = F)
+
+
+
+# Bucle per cada variable de covariates
+for (var_name in colnames(covariates)) {
+  # Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates_binaries[[var_name]], shannon = shannon_index, Chao = chao1_index)
+  data <- data.frame(var = covariates$AgeGroup, shannon = shannon_index, Chao = chao1_index)
+
+  
+  
+# ALPHA DIVERSITY  
+  # kruskal test per Shannon
+  kruskal_result_shan <- kruskal.test(shannon ~ var, data)
+  p_value_shannon <- kruskal_result$p.value
+  
+  
+  # kruskal test per Chao1
+  kruskal_result_chao <- kruskal.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value
+
+  
+# BETA DIVERSITY
+  
+res_adonis<-adonis2(clr_dist ~ factor(covariates[[var_name]]) ,p.adjust.m = "fdr",permutations=9999) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+
+# permanova <- pairwise.perm.manova(clr_dist, covariates[[var_name]],nperm=1000, p.method = "fdr")
+# permanova$p.value[1]  -> a mirar en aquells casos que son significatiu adonis
+
+
+
+  
+# SPEARMAN CORRELATION  
+  # Convertir la variable a numèrica
+  data$var_numeric <- as.numeric(factor(data$var))
+
+  # Calcular la correlació de Spearman per Shannon
+  spearman_result <- cor.test(data$var_numeric, data$shannon, method = "spearman")
+  correlation_spearman <- spearman_result$estimate
+  p_value_spearman <- spearman_result$p.value
+
+  
+# DF FINAL  
+  # Afegir els resultats al dataframe final
+  result_table_categorical <- rbind(result_table, data.frame(
+    Variable = var_name,
+    pvalue_shannon = p_value_shannon,
+    pvalue_chao = p_value_chao,
+    pvalue_permanova = p.value_adonis,
+    correlation_spearman = correlation_spearman,
+    p_value_spearman = p_value_spearman
+  ))
+}
+
+# Mostrar el dataframe resultant
+print(result_table_categorical)
+
+
+```

@@ -1,0 +1,3048 @@
+---
+title: "1_clusters"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+R studi -> ondemand
+
+*OBJECTIUS*
+
+- Seleccio de clusters ajustats per edat i sexe.
+- Estudi especies dels clusters -> estan relacionades amb major o menor bon estat de salut?
+
+L'objectiu de fer clusters ajustats per edat i sexe es detectar patrons independentment de aquestes dues variables.
+
+
+
+```{r include=FALSE}
+
+
+library(vegan)
+library(cluster)
+library(factoextra)
+library(scales)
+library(tibble)
+library(phyloseq)
+library(openxlsx)
+
+```
+
+
+
+
+```{r}
+
+
+ setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/6_clusters")
+
+# colours
+
+colour <- c("#a39dbf","#D9AD29FF","salmon3"  )
+
+
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+colour <- c( "lightgrey", "#a39dbf") 
+
+
+
+colors <- c(  "#a39dbf", "#D9AD29FF","salmon3" ,"lightgrey", "darkseagreen", "#E37E00FF" )
+
+```
+
+
+
+
+# 0 Càrrega de les dades  
+
+
+```{r}
+
+# METADATA
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC_net.rds")
+
+data_sample <- sample_data(phylo)
+data_sample <- as.data.frame(data_sample)
+
+
+
+# DADES MICROBIOMA TRANSFORMADES
+
+# dades clr transformades
+clr_species<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/clr_species_BEC.rds")
+
+
+
+```
+
+
+# 1 CLUSTER sp ~age + sex  - ok 
+
+1 Les dades transformes per clr s'ajusten per age + sex
+2 Calcul cluster - 3
+
+
+## 1.1 ajustar dades
+
+```{r}
+# 1 ajustar dades originals a edat, sexe i antibiotics
+
+clr_data <- clr_species
+data_clr <- data.frame(data_sample) 
+
+
+clr_model <- lm(as.matrix(clr_data)  ~ data_clr$Age + data_clr$Sex, na.action = na.exclude)
+model_summary <-    summary(clr_model)
+
+
+
+# 2 guardar residus
+residus_clr <- residuals(clr_model) # matrix
+
+```
+
+
+## 1.2. Calculating the Distance Matrix
+
+```{r}
+
+library("stats") # funcio hclust
+
+# Calcul de distancia
+
+distance_mat <- dist(residus_clr, method = 'euclidean')
+distance_mat
+
+
+
+
+```
+
+
+
+
+
+```{r}
+# 4. Fitting the Hierarchical Clustering Model
+set.seed(240)
+Hierar_cl <- hclust(distance_mat, method = "ward.D")
+Hierar_cl
+
+
+
+
+# 5. Visualitzar el dendrograma
+plot(Hierar_cl)
+plot(Hierar_cl, main = "Hierarchical Clustering - euclidean", xlab = "Individus", sub = "")
+
+
+
+# 6. Choosing the Number of Clusters
+
+## - opcio visual
+plot(Hierar_cl)
+abline(h = 110, col = "darkgreen")
+
+
+## - fviz_nbclust
+library(factoextra)
+fviz_nbclust(as.matrix(distance_mat), FUN = hcut, method = "gap_stat") # tarda
+
+# 3 clusters
+# Visualizing the Cut Tree
+plot(Hierar_cl)
+rect.hclust(Hierar_cl, k = 3, border = "darkgreen")
+
+# Assignar cada cluster al mostra
+fit <- cutree(Hierar_cl, k = 3)
+
+
+
+# 5 Afegir els clústers a les dades
+fit_df <- as.data.frame(fit)
+identical(rownames(data_sample), rownames(fit_df)) # true
+
+data_sample$Cluster_aju <- fit_df$fit
+
+
+```
+
+
+
+
+# 2 Diversitat alfa
+
+
+
+```{r}
+# PENDENTTTTTT
+
+abund_rare<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/0_rarefaction/ps_rarefied_GCAT_BEC_specie.rds")
+
+
+## ALPHA DIVERSITY
+abund <- t(otu_table(abund_rare))
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+```
+
+
+```{r}
+
+
+ data <- data.frame( shannon = shannon_index, Chao = chao1_index, cluster =  data_sample$Cluster_aju , age = data_sample$Age, sex = data_sample$Sex )
+ 
+
+```
+
+
+
+
+```{r}
+# SHANNON
+
+# generar model
+ #model_shannon <- lm(shannon ~ var + antibiotics + age + sex, data = data, na.action = na.exclude)
+    model_shannon <- lm(shannon ~  age + sex, data = data, na.action = na.exclude)
+ model_summary <-    summary(model_shannon)
+
+# extreure residus:
+data$adj_shan <- residuals(model_shannon)
+  
+
+
+anova_result_shan <- aov(adj_shan ~ cluster, data = data)
+summary(anova_result_shan)
+
+anova_pval <- summary(anova_result_shan)[[1]]["cluster", "Pr(>F)"]  # Extreu el p-valor
+pval_text <- paste0("ANOVA p = ", signif(anova_pval, 3))
+# plot
+
+
+library(ggpubr)
+
+
+my_comparisons <- list(  c("1", "2"),  c("1", "3"),  c("3", "2"))
+
+
+#jpeg(paste0("figures/1_Boxplot_shannon_Cluster_age_sex.jpeg"),width=6,height=5,units="in",res=400)
+ggboxplot(data, x = "cluster", y = "adj_shan",
+          color = "cluster", palette = colors,
+          title = "Cluster shannon index adjusted for age and sex") +
+  xlab("") +
+  ylab("Shannon index ajustat") +
+  stat_compare_means(comparisons = my_comparisons) +
+  annotate("text", x =1, y = -3,
+           label = pval_text,
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  
+  theme(axis.text.x = element_text(size = 15),
+        axis.text.y = element_text(size = 15),
+        axis.title = element_text(size = 15),
+        plot.title = element_text(hjust = 0),
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5))
+#dev.off()    
+```
+
+
+```{r}
+# CHAO
+### considerant antibiotics
+
+    model_Chao <-  lm(Chao ~  age + sex, data = data, na.action = na.exclude)
+ model_summary <-    summary(model_Chao)
+p_values_var <- model_summary$coefficients[grepl("cluster", rownames(model_summary$coefficients)), "Pr(>|t|)"]
+print(p_values_var) # p-value: 1.417e-05
+    
+  
+  # extreure residus:
+data$adj_chao <- residuals(model_Chao)
+  
+# pvalues
+
+
+anova_result_chao <- aov(adj_chao ~ cluster, data = data)
+summary(anova_result_chao) # 0.00152 **
+
+anova_pval <- summary(anova_result_chao)[[1]]["cluster", "Pr(>F)"]  # Extreu el p-valor
+pval_text <- paste0("ANOVA p = ", signif(anova_pval, 3))
+# plot "ANOVA p = 9.49e-108"
+
+
+library(ggpubr)
+
+
+
+#jpeg(paste0("figures/1_Boxplot_chao_healthy_score_adj_antibiotics_age_sex.jpeg"),width=6,height=5,units="in",res=400)
+ggboxplot(data, x = "cluster", y = "adj_chao",
+          color = "cluster", palette = colors,
+          title = "Cluster chao index adjusted for age, and sex") +
+  xlab("") +
+  ylab("Chao index ajustat") +
+  stat_compare_means(comparisons = my_comparisons) +
+  annotate("text", x =1, y = -2000,
+           label = pval_text,
+           size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  
+  theme(axis.text.x = element_text(size = 15),
+        axis.text.y = element_text(size = 15),
+        axis.title = element_text(size = 15),
+        plot.title = element_text(hjust = 0),
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5))
+dev.off()    
+```
+
+
+
+
+
+
+
+
+
+
+# 3 Diversitat beta
+
+## euclidean distance 
+```{r}
+
+# plot clr ajustat  - BETA DIVERSITAT
+
+# amb dades ajustades per edat i sexe
+clr_dist <- vegan::vegdist(residus_clr, method = "euclidean") 
+
+target <- factor(data_sample$Cluster_aju)
+
+
+# BETA DIVERSITY
+  
+# res_adonis<-adonis2(clr_dist ~ target,p.adjust.m = "fdr",permutations=9999) 
+# p.value_adonis <- res_adonis$`Pr(>F)`[1]
+  
+  
+  
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      cluster = factor(data_sample$Cluster_aju))
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+
+
+colors <- c(  "#a39dbf", "#D9AD29FF","salmon3" ,"lightgrey", "darkseagreen", "#E37E00FF" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+
+#jpeg(paste0("figures/1_PCA_cluster_adj_antibiotics_age_sex.jpeg"),width=6,height=5,units="in",res=400)
+
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = target
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Euclidean distance Cluster adj. age + sex",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  # annotate("text", x = -35, y = 35,
+  #          label = paste("p-value:", round(p.value_adonis, 5)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+dev.off()
+
+```
+
+
+## UMAP
+
+```{r}
+
+library(uwot)
+library(ggplot2)
+
+# 1 matriu de distàncies 
+# Nota: UMAP pot treballar directament amb la matriu de valors CLR ajustats
+# (no cal convertir-la a distància)
+# Si vols basar-ho en distància, pots passar `metric = "euclidean"`
+
+set.seed(123)  
+
+umap_result <- umap(residus_clr, 
+                    n_neighbors = 15,
+                    min_dist = 0.3,
+                    metric = "cosine",
+                    n_components = 2)
+
+
+
+# 2 dataframe 
+umap_df <- data.frame(UMAP1 = umap_result[,1],
+                      UMAP2 = umap_result[,2],
+                      cluster = factor(data_sample$diet_data_quality))
+
+
+
+# pvalue PERMATOVA
+library(vegan)
+library(proxy)
+
+# exemple amb cosine distance
+cos_dist <- proxy::dist(residus_clr, method = "cosine")
+data_sample <- data.frame(data_sample)
+res_adonis <- adonis2(cos_dist ~ Cluster_aju + Age + Sex,
+                      data = data_sample,
+                      permutations = 9999)
+
+p_val <- res_adonis$`Pr(>F)`[1]
+R2 <- res_adonis$R2[1]
+
+# opcional: formatar per mostrar al gràfic
+p_label <- paste0("PERMANOVA p = ", signif(p_val, 3))
+
+
+
+
+
+# PLOT
+colors <- c("#a39dbf", "#D9AD29FF", "salmon3", "lightgrey", "darkseagreen", "#E37E00FF")
+
+
+#jpeg(paste0("figures/1_UMAP_cluster_adj_age_sex.jpeg"), width=6, height=5, units="in", res=400)
+
+ggplot(umap_df, aes(x = UMAP1, y = UMAP2, color = cluster)) +
+  geom_point(size = 2) +
+  scale_color_manual(values = colors) +
+  labs(
+    title = "UMAP – Cluster adj. age + sex",
+    x = "UMAP 1",
+    y = "UMAP 2"
+  ) +
+  theme_classic() +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    axis.text = element_text(size = 14),
+    axis.title = element_text(size = 15),
+    legend.text = element_text(size = 13),
+    legend.box = "horizontal"
+  ) +
+  stat_ellipse(type = "norm", level = 0.95)+
+  annotate("text", 
+           x = -3, y =4.5, 
+           label = p_label,
+           #hjust = 1.1, vjust = 2,
+           size = 5,
+           color = "black")
+
+ #dev.off()
+```
+
+
+
+
+
+## save data cluster
+
+
+
+```{r}
+data_sample <- data.frame(data_sample)
+saveRDS(data_sample , "data_sample_cluster_hierarchical.rds")
+
+```
+
+################################# NO APLICAT A PARTIR D?AQUI
+
+
+
+
+
+
+
+
+# 4 ANCOMBC - HEATMAP
+
+
+
+## a ancombc
+```{r}
+library(ANCOMBC)
+```
+
+
+```{r}
+library(ANCOMBC)
+
+phylo_cluster <- readRDS( "phylo_cluster.rds")
+
+
+
+table(sample_data(phylo_cluster)$Cluster_aju)
+# cluster_1 cluster_2 cluster_3 
+#      440       509       343 
+      
+```
+
+```{r}
+# Filtratge especies: -> almenys el 5% de les mostres amb abundància relativa >0.1%
+
+
+# FIltre JM:
+# Matrix filter
+# filter_matrix = function(count_matrix, relabundance_filter = 0.001, nsamples_filter = 1){
+#   # species in columns
+#   relabundance_matrix = t(apply(count_matrix, 1, function(x) {return(x/sum(x))}))
+#   keep = apply(relabundance_matrix, 2, function(x) {return(length(which(x > relabundance_filter)))})
+#   keep = names(keep[keep >= nsamples_filter])
+#   return(count_matrix[, keep])
+# }
+# 
+# # species
+# abund_filt <- filter_matrix(go_named_t,nsamples_filter = ceiling(nrow(go_named_t)*0.05)) 
+
+# realitzat a Data_transformation.
+abund_filt_sp <- readRDS("../4_diversity_analysis/0_data_transformation/abund_filt_sp.rds")
+
+sp_keep <- colnames(abund_filt_sp)
+
+species_names <- tax_table(phylo_cluster)[, "Species"]
+ps_sub <- prune_taxa(tax_table(phylo_cluster)[, "Species"] %in% sp_keep, phylo_cluster)
+
+
+head(species_names)
+```
+
+
+```{r}
+### REFERENCIA CLUSTER_1 ajustant per edat i sexe:
+
+out_adj = ancombc(
+  data = ps_sub,
+  formula = "Cluster_aju + Sex + Age",
+  p_adj_method = "fdr",
+  lib_cut = 0,
+  group = "Cluster_aju",
+  struc_zero = TRUE,
+  neg_lb = TRUE,
+  tol = 1e-5,
+  max_iter = 100,
+  conserve = TRUE,
+  alpha = 0.05,
+  global = TRUE
+)
+
+
+
+
+saveRDS(out_adj, "2_ANCOMBC_adj_ref_1.rds") 
+
+
+
+
+
+
+
+### Ref CLUSTER_2
+# Reordenar factor perquè Cluster 2 sigui referència
+
+sample_data(ps_sub)$Cluster_aju <- factor(sample_data(ps_sub)$Cluster_aju,
+                                                 levels = c("cluster_2" , "cluster_3", "cluster_1"))
+
+# Tornar a ajustar ancombc
+out_adj_relevel = ancombc(
+  data = ps_sub,
+  formula = "Cluster_aju + Sex + Age",
+  p_adj_method = "fdr",
+  lib_cut = 0,
+  group = "Cluster_aju",
+  struc_zero = TRUE,
+  neg_lb = TRUE,
+  tol = 1e-5,
+  max_iter = 100,
+  conserve = TRUE,
+  alpha = 0.05,
+  global = TRUE
+)
+
+
+saveRDS(out_adj_relevel, "2_ANCOMBC_adj_ref_2.rds") # guardat perque tarda molt a generar-se el model
+
+
+
+
+
+### Ref CLUSTER_3
+# Reordenar factor perquè Cluster 2 sigui referència
+
+sample_data(ps_sub)$Cluster_aju <- factor(sample_data(ps_sub)$Cluster_aju,
+                                                 levels = c("cluster_3" , "cluster_1", "cluster_2"))
+
+# Tornar a ajustar ancombc
+out_adj_relevel3 = ancombc(
+  data = ps_sub,
+  formula = "Cluster_aju + Sex + Age",
+  p_adj_method = "fdr",
+  lib_cut = 0,
+  group = "Cluster_aju",
+  struc_zero = TRUE,
+  neg_lb = TRUE,
+  tol = 1e-5,
+  max_iter = 100,
+  conserve = TRUE,
+  alpha = 0.05,
+  global = TRUE
+)
+
+
+saveRDS(out_adj_relevel3, "2_ANCOMBC_adj_ref_3.rds") # guardat perque tarda molt a generar-se el model
+```
+
+
+```{r}
+# read ANCOMBC results:
+
+out_adj <- readRDS("2_ANCOMBC_adj_ref_1.rds")
+out_res_rel <- readRDS("2_ANCOMBC_adj_ref_2.rds")
+out_res_rel <-out_adj_relevel
+out_adj_relevel3 <- readRDS("2_ANCOMBC_adj_ref_3.rds")
+
+
+# estyracio resultats segons comparativa
+
+global_res <-out_adj$res$diff_abn
+ancom_true_1_vs_2 <- global_res[global_res$Cluster_ajucluster_2 == "TRUE",] # 395 / 502
+ancom_true_1_vs_3 <- global_res[global_res$Cluster_ajucluster_3 == "TRUE",] # 355 / 502
+
+
+global_res_rel <-out_res_rel$res$diff_abn
+ancom_true_2_vs_3 <- global_res_rel[global_res_rel$Cluster_ajucluster_3 == "TRUE",] # 395 / 502
+ancom_true_2_vs_1 <- global_res_rel[global_res_rel$Cluster_ajucluster_1 == "TRUE",] # 395 / 502 - 2 vs 1
+
+
+global_res_rel3 <-out_adj_relevel3$res$diff_abn
+ancom_true_3_vs_1 <- global_res_rel3[global_res_rel3$Cluster_ajucluster_1 == "TRUE",] # 355 / 502
+ancom_true_3_vs_2 <- global_res_rel3[global_res_rel3$Cluster_ajucluster_2 == "TRUE",] # 395 / 502 - 2 vs 1
+
+```
+
+
+
+```{r}
+# COMPARACIO entre GRUPS
+
+table(ancom_true_1_vs_2$taxon %in% ancom_true_1_vs_3$taxon) 
+# FALSE  TRUE 
+#   811  2603 
+#   111   284
+
+
+
+table(ancom_true_1_vs_2$taxon %in% ancom_true_2_vs_3$taxon) 
+# FALSE  TRUE 
+#   1157  2257 
+# 69   326
+
+
+table(ancom_true_1_vs_3$taxon %in% ancom_true_2_vs_3$taxon) 
+# FALSE  TRUE 
+# 1078  2045 
+#  68   287 
+
+
+
+# veendiagram
+
+library(ggvenn)
+
+# Crear un data frame amb les teves llistes
+df <- list(
+  clu_1_vs_2 = ancom_true_1_vs_2$taxon,
+  clu_1_vs_3 = ancom_true_1_vs_3$taxon,
+  clu_2_vs_3 = ancom_true_2_vs_3$taxon
+)
+
+# Generar el Venn amb ggvenn
+ggvenn(df,        fill_color = c("#a39dbf"   ,   "#D9AD29FF"  ,  "salmon3"   ))
+
+
+
+
+
+
+# llistats de clusters. Especies caracteristiques de cadascun dels cluster vs els altres dos  
+
+sp_diff_cluster_1 <- intersect(ancom_true_1_vs_2$taxon, ancom_true_1_vs_3$taxon)
+length(sp_diff_cluster_1) # 2603 284
+
+sp_diff_cluster_2 <- intersect(ancom_true_2_vs_1$taxon, ancom_true_2_vs_3$taxon)
+length(sp_diff_cluster_2) # 2257 326
+
+sp_diff_cluster_3 <- intersect(ancom_true_3_vs_1$taxon, ancom_true_3_vs_2$taxon)
+length(sp_diff_cluster_3) #2045 287
+
+```
+
+
+
+```{r echo=FALSE}
+
+# sp_diff_cluster_1
+
+# pval_____________________________________________________
+p_value <- out_adj$res$p_val
+p_value <- p_value[p_value$taxon %in% c(sp_diff_cluster_1 ),]
+
+p_value$`(Intercept)` <- NULL
+p_value$SexFemale <- NULL
+p_value$Age <- NULL
+colnames(p_value)
+
+colnames(p_value) <- c("taxon", "clu1_vs2_pval", "clu1_vs3_pval")
+
+```
+
+
+```{r}
+
+# q_val_____________________________________________________
+p_value_aj <- out_adj$res$q_val
+p_value_aj <- p_value_aj[p_value_aj$taxon %in% sp_diff_cluster_1,]
+colnames(p_value_aj)
+
+p_value_aj$`(Intercept)` <- NULL
+p_value_aj$SexFemale <- NULL
+p_value_aj$Age <- NULL
+
+colnames(p_value_aj) <- c("taxon", "clu1_vs2_qval", "clu1_vs3_qval")
+
+
+
+
+# lfc_____________________________________________________
+lfc_aj <- out_adj$res$lfc
+lfc_aj <- lfc_aj[lfc_aj$taxon %in% sp_diff_cluster_1 ,]
+
+
+lfc_aj$`(Intercept)` <- NULL
+lfc_aj$SexFemale <- NULL
+lfc_aj$Age <- NULL
+colnames(lfc_aj)
+colnames(lfc_aj) <- c("taxon", "clu1_vs2_lfc_aj", "clu1_vs3_lfc_aj")
+
+
+
+# se_____________________________________________________
+se_aj <- out_adj$res$se
+se_aj <- se_aj[lfc_aj$taxon %in% sp_diff_cluster_1,]
+
+se_aj$`(Intercept)` <- NULL
+se_aj$SexFemale <- NULL
+se_aj$Age <- NULL
+colnames(se_aj)
+
+
+colnames(se_aj) <- c("taxon","clu1_vs2_se", "clu1_vs3_se")
+
+
+
+
+sp_diff_cluster_1_res <- merge(p_value,p_value_aj, by = "taxon" )
+sp_diff_cluster_1_res <- merge(sp_diff_cluster_1_res,lfc_aj, by = "taxon" )
+sp_diff_cluster_1_res <- merge(sp_diff_cluster_1_res,se_aj, by = "taxon" )
+
+
+sp_diff_cluster_1_res <- sp_diff_cluster_1_res[order(sp_diff_cluster_1_res$clu1_vs2_qval ), ]
+sp_diff_cluster_1_res
+
+sp_diff_cluster_1_res$sp <- gsub(".*;", "",sp_diff_cluster_1_res$taxon )
+sp_diff_cluster_1_res
+
+sp_diff_cluster_1_res[order(-abs(sp_diff_cluster_1_res$clu1_vs2_lfc_aj)), ]
+
+
+
+sp_diff_cluster_1_res
+
+
+
+# arrodonir numeroacio:
+
+library(dplyr)
+
+sp_diff_cluster_1_res <- sp_diff_cluster_1_res %>%
+  mutate(across(c( clu1_vs2_pval, clu1_vs3_pval, clu1_vs2_qval, clu1_vs3_qval  ), ~ format(., scientific = TRUE)))
+
+
+library(openxlsx)
+
+write.xlsx(sp_diff_cluster_1_res, "sp_diff_ANCOM_cluster_1_res.xlsx")
+
+```
+
+
+
+```{r echo=FALSE}
+
+# sp_diff_cluster_2
+
+# pval_____________________________________________________
+p_value <- out_res_rel$res$p_val
+p_value <- p_value[p_value$taxon %in% c(sp_diff_cluster_2 ),]
+
+p_value$`(Intercept)` <- NULL
+p_value$SexFemale <- NULL
+p_value$Age <- NULL
+colnames(p_value)
+
+colnames(p_value) <- c("taxon", "clu2_vs3_pval", "clu2_vs1_pval")
+
+
+
+# q_val_____________________________________________________
+p_value_aj <- out_res_rel$res$q_val
+p_value_aj <- p_value_aj[p_value_aj$taxon %in% sp_diff_cluster_2,]
+colnames(p_value_aj)
+
+p_value_aj$`(Intercept)` <- NULL
+p_value_aj$SexFemale <- NULL
+p_value_aj$Age <- NULL
+
+colnames(p_value_aj) <- c("taxon", "clu2_vs3_qval", "clu2_vs1_qval")
+
+
+
+
+# lfc_____________________________________________________
+lfc_aj <- out_res_rel$res$lfc
+lfc_aj <- lfc_aj[lfc_aj$taxon %in% sp_diff_cluster_2 ,]
+
+
+lfc_aj$`(Intercept)` <- NULL
+lfc_aj$SexFemale <- NULL
+lfc_aj$Age <- NULL
+colnames(lfc_aj)
+colnames(lfc_aj) <- c("taxon", "clu2_vs3_lfc_aj", "clu2_vs1_lfc_aj")
+
+
+
+# se_____________________________________________________
+se_aj <- out_res_rel$res$se
+se_aj <- se_aj[lfc_aj$taxon %in% sp_diff_cluster_2,]
+
+se_aj$`(Intercept)` <- NULL
+se_aj$SexFemale <- NULL
+se_aj$Age <- NULL
+colnames(se_aj)
+
+
+colnames(se_aj) <- c("taxon","clu2_vs3_se", "clu2_vs1_se")
+
+
+
+
+sp_diff_cluster_2_res <- merge(p_value,p_value_aj, by = "taxon" )
+sp_diff_cluster_2_res <- merge(sp_diff_cluster_2_res,lfc_aj, by = "taxon" )
+sp_diff_cluster_2_res <- merge(sp_diff_cluster_2_res,se_aj, by = "taxon" )
+
+
+sp_diff_cluster_2_res <- sp_diff_cluster_2_res[order(sp_diff_cluster_2_res$clu2_vs3_qval ), ]
+sp_diff_cluster_2_res
+
+sp_diff_cluster_2_res$sp <- gsub(".*;", "",sp_diff_cluster_2_res$taxon )
+sp_diff_cluster_2_res
+
+sp_diff_cluster_2_res[order(-abs(sp_diff_cluster_2_res$clu2_vs3_qval)), ]
+
+
+
+
+
+sp_diff_cluster_2_res <- sp_diff_cluster_2_res %>%
+  mutate(across(c( clu2_vs3_pval, clu2_vs1_pval, clu2_vs3_qval, clu2_vs1_qval  ), ~ format(., scientific = TRUE)))
+
+
+sp_diff_cluster_2_res
+
+
+
+
+write.xlsx(sp_diff_cluster_2_res, "sp_diff_ANCOM_cluster_2_res.xlsx")
+```
+
+
+
+
+```{r echo=FALSE}
+
+# sp_diff_cluster_3
+
+
+# pval_____________________________________________________
+p_value <- out_adj_relevel3$res$p_val
+p_value <- p_value[p_value$taxon %in% c(sp_diff_cluster_3 ),]
+
+p_value$`(Intercept)` <- NULL
+p_value$SexFemale <- NULL
+p_value$Age <- NULL
+colnames(p_value)
+
+colnames(p_value) <- c("taxon", "clu3_vs1_pval", "clu3_vs2_pval")
+
+
+
+# q_val_____________________________________________________
+p_value_aj <- out_adj_relevel3$res$q_val
+p_value_aj <- p_value_aj[p_value_aj$taxon %in% sp_diff_cluster_3,]
+colnames(p_value_aj)
+
+p_value_aj$`(Intercept)` <- NULL
+p_value_aj$SexFemale <- NULL
+p_value_aj$Age <- NULL
+
+colnames(p_value_aj) <- c("taxon", "clu3_vs1_qval", "clu3_vs2_qval")
+
+
+
+
+# lfc_____________________________________________________
+lfc_aj <- out_adj_relevel3$res$lfc
+lfc_aj <- lfc_aj[lfc_aj$taxon %in% sp_diff_cluster_3 ,]
+
+
+lfc_aj$`(Intercept)` <- NULL
+lfc_aj$SexFemale <- NULL
+lfc_aj$Age <- NULL
+colnames(lfc_aj)
+colnames(lfc_aj) <- c("taxon", "clu3_vs1_lfc_aj", "clu3_vs2_lfc_aj")
+
+
+
+# se_____________________________________________________
+se_aj <- out_adj_relevel3$res$se
+se_aj <- se_aj[lfc_aj$taxon %in% sp_diff_cluster_3,]
+
+se_aj$`(Intercept)` <- NULL
+se_aj$SexFemale <- NULL
+se_aj$Age <- NULL
+colnames(se_aj)
+
+
+colnames(se_aj) <- c("taxon","clu3_vs1_se", "clu3_vs2_se")
+
+
+
+
+sp_diff_cluster_3_res <- merge(p_value,p_value_aj, by = "taxon" )
+sp_diff_cluster_3_res <- merge(sp_diff_cluster_3_res,lfc_aj, by = "taxon" )
+sp_diff_cluster_3_res <- merge(sp_diff_cluster_3_res,se_aj, by = "taxon" )
+
+
+sp_diff_cluster_3_res <- sp_diff_cluster_3_res[order(sp_diff_cluster_3_res$clu3_vs1_qval ), ]
+sp_diff_cluster_3_res
+
+sp_diff_cluster_3_res$sp <- gsub(".*;", "",sp_diff_cluster_3_res$taxon )
+sp_diff_cluster_3_res
+
+sp_diff_cluster_3_res[order(-abs(sp_diff_cluster_3_res$clu3_vs1_qval)), ]
+
+
+
+sp_diff_cluster_3_res <- sp_diff_cluster_3_res %>%
+  mutate(across(c( clu3_vs1_pval, clu3_vs2_pval, clu3_vs1_qval, clu3_vs2_qval  ), ~ format(., scientific = TRUE)))
+
+
+sp_diff_cluster_3_res
+
+
+
+
+write.xlsx(sp_diff_cluster_3_res, "sp_diff_ANCOM_cluster_3_res.xlsx")
+```
+
+```{r}
+# afegir taxons
+
+
+
+tax_table <- as.data.frame(tax_table(phylo))
+
+tax_table$taxon <- rownames(tax_table)
+
+
+table(sp_diff_cluster_1_res$taxon %in% tax_table$taxon)
+
+
+sp_diff_cluster_1_res <- merge(sp_diff_cluster_1_res, tax_table, by = "taxon", all.x = T)
+sp_diff_cluster_2_res <- merge(sp_diff_cluster_2_res, tax_table, by = "taxon", all.x = T)
+sp_diff_cluster_3_res <- merge(sp_diff_cluster_3_res, tax_table, by = "taxon", all.x = T)
+
+```
+
+
+
+
+## b enriched - deplated
+
+
+Reduir el llistat. Selecionar aquelles especies que es troben depleted / enriched respecte els altres
+
+
+```{r}
+
+# CLUSTER 1
+## 1 crear variables enriched / deplated
+sp_diff_cluster_1_res
+
+
+sp_diff_cluster_1_res$group_vs2[sp_diff_cluster_1_res$clu1_vs2_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_1_res$group_vs2[sp_diff_cluster_1_res$clu1_vs2_lfc_aj < 0] <- "Depleted"
+
+sp_diff_cluster_1_res$group_vs3[sp_diff_cluster_1_res$clu1_vs3_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_1_res$group_vs3[sp_diff_cluster_1_res$clu1_vs3_lfc_aj < 0] <- "Depleted"
+
+table(sp_diff_cluster_1_res$group_vs2, sp_diff_cluster_1_res$group_vs3)
+  #           Depleted Enriched
+  # Depleted     1018      119
+  # Enriched      268     1198
+
+ # Depleted Enriched
+ #  Depleted      136       18
+ #  Enriched       36       94
+
+sp_diff_cluster_1_res$group[sp_diff_cluster_1_res$clu1_vs2_lfc_aj > 0 & sp_diff_cluster_1_res$clu1_vs3_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_1_res$group[sp_diff_cluster_1_res$clu1_vs2_lfc_aj < 0 & sp_diff_cluster_1_res$clu1_vs3_lfc_aj < 0] <- "Depleted"
+table(sp_diff_cluster_1_res$group) # ok
+
+
+
+
+
+
+```
+
+
+```{r}
+
+# CLUSTER 2
+## 1 crear variables enriched / deplated
+sp_diff_cluster_2_res
+
+
+sp_diff_cluster_2_res$group_vs3[sp_diff_cluster_2_res$clu2_vs3_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_2_res$group_vs3[sp_diff_cluster_2_res$clu2_vs3_lfc_aj < 0] <- "Depleted"
+
+sp_diff_cluster_2_res$group_vs1[sp_diff_cluster_2_res$clu2_vs1_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_2_res$group_vs1[sp_diff_cluster_2_res$clu2_vs1_lfc_aj < 0] <- "Depleted"
+
+table(sp_diff_cluster_2_res$group_vs3, sp_diff_cluster_2_res$group_vs1)
+  #           Depleted Enriched
+  # Depleted      777       55
+  # Enriched      302     1123
+
+
+  #         Depleted Enriched
+  # Depleted      177       22
+  # Enriched        7      120
+  
+  
+
+sp_diff_cluster_2_res$group[sp_diff_cluster_2_res$clu2_vs3_lfc_aj > 0 & sp_diff_cluster_2_res$clu2_vs1_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_2_res$group[sp_diff_cluster_2_res$clu2_vs3_lfc_aj < 0 & sp_diff_cluster_2_res$clu2_vs1_lfc_aj < 0] <- "Depleted"
+table(sp_diff_cluster_2_res$group) # ok
+
+
+
+
+
+
+```
+
+
+
+
+```{r}
+
+# CLUSTER 3
+## 1 crear variables enriched / deplated
+sp_diff_cluster_3_res
+
+
+sp_diff_cluster_3_res$group_vs1[sp_diff_cluster_3_res$clu3_vs1_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_3_res$group_vs1[sp_diff_cluster_3_res$clu3_vs1_lfc_aj < 0] <- "Depleted"
+
+sp_diff_cluster_3_res$group_vs2[sp_diff_cluster_3_res$clu3_vs2_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_3_res$group_vs2[sp_diff_cluster_3_res$clu3_vs2_lfc_aj < 0] <- "Depleted"
+
+table(sp_diff_cluster_3_res$group_vs1, sp_diff_cluster_3_res$group_vs2)
+  #            Depleted Enriched
+  # Depleted      687      139
+  # Enriched      738      481
+
+
+  #       Depleted Enriched
+  # Depleted       56       67
+  # Enriched       82       82
+  
+  
+sp_diff_cluster_3_res$group[sp_diff_cluster_3_res$clu3_vs1_lfc_aj > 0 & sp_diff_cluster_3_res$clu3_vs2_lfc_aj > 0] <- "Enriched"
+sp_diff_cluster_3_res$group[sp_diff_cluster_3_res$clu3_vs1_lfc_aj < 0 & sp_diff_cluster_3_res$clu3_vs2_lfc_aj < 0] <- "Depleted"
+table(sp_diff_cluster_3_res$group) # ok
+
+
+
+
+
+
+```
+
+
+
+
+```{r}
+
+write.xlsx(sp_diff_cluster_1_res, "figures/sp_diff_ANCOM_cluster_1_res.xlsx")
+write.xlsx(sp_diff_cluster_2_res, "figures/sp_diff_ANCOM_cluster_2_res.xlsx")
+write.xlsx(sp_diff_cluster_3_res, "figures/sp_diff_ANCOM_cluster_3_res.xlsx")
+```
+
+
+
+
+## b estudi GENERE
+```{r}
+
+# ESTUDI GENERES
+table(sp_diff_cluster_1_res$Genus)
+
+
+# CLUSTER 1
+resultat1 <- sp_diff_cluster_1_res %>%
+  dplyr::group_by(Genus) %>%         # Agrupem per valors iguals
+  dplyr::summarise(count = dplyr::n()) 
+resultat1[order(resultat1$count, decreasing = T), ]
+
+
+
+
+
+resultat1$cluster <- "cluster_1"
+
+
+# CLUSTER 2
+resultat2 <- sp_diff_cluster_2_res %>%
+  dplyr::group_by(Genus) %>%         # Agrupem per valors iguals
+  dplyr::summarise(count = dplyr::n())    # Comptem quantes vegades surt cada valor
+resultat2[order(resultat2$count, decreasing = T), ]
+
+resultat2$cluster <- "cluster_2"
+
+
+# CLUSTER 3
+resultat3 <- sp_diff_cluster_3_res %>%
+  dplyr::group_by(Genus) %>%         # Agrupem per valors iguals
+  dplyr::summarise(count = dplyr::n()) # Comptem quantes vegades surt cada valor
+resultat3[order(resultat3$count, decreasing = T), ]
+
+resultat3$cluster <- "cluster_3"
+
+
+taula_genus <- rbind(resultat1, resultat2, resultat3)
+
+
+
+
+
+sp_diff_cluster_3_res[sp_diff_cluster_3_res$Genus == "Collinsella",]
+```
+
+
+
+
+## c load results
+
+```{r}
+
+# load results ANCOMBC
+
+sp_diff_cluster_1_res <- read.xlsx("figures/sp_diff_ANCOM_cluster_1_res.xlsx")
+sp_diff_cluster_2_res <- read.xlsx("figures/sp_diff_ANCOM_cluster_2_res.xlsx")
+sp_diff_cluster_3_res <- read.xlsx("figures/sp_diff_ANCOM_cluster_3_res.xlsx")
+
+```
+
+
+
+
+
+## d Plot 
+
+
+### Cluster 1
+
+
+
+#### Log fold change mean 
+
+
+##### 1 vs 2
+```{r echo=FALSE}
+
+
+## 1 vs 2
+sp_diff_cluster_1_res_vs2 <- sp_diff_cluster_1_res[order(abs(sp_diff_cluster_1_res$clu1_vs2_lfc_aj), decreasing = TRUE), ]
+sp_diff_cluster_1_res_vs2_top25 <- sp_diff_cluster_1_res_vs2[c(1:25),]
+ 
+
+png(paste0("figures/2_barplot_diff_abund_by_log2_clust1_vs_2.png"),res=300,width=2520,height=2000)
+
+  ggplot(sp_diff_cluster_1_res_vs2_top25, aes(x = reorder(sp, clu1_vs2_lfc_aj), y = clu1_vs2_lfc_aj, fill = group_vs2)) +
+  geom_bar(stat = "identity",  color = "black", alpha = 0.7) +
+  scale_fill_manual(values=c("#a39dbf","salmon3"   ))+
+  geom_errorbar(aes(ymin = clu1_vs2_lfc_aj - clu1_vs2_se, ymax = clu1_vs2_lfc_aj + clu1_vs2_se), width = 0.2) +
+  coord_flip() +
+  xlab("Species") +
+  ylab("Log Fold Change (log2)") +
+  ggtitle("Differential Abundance cluster 1 vs cluster 2") +  
+  theme_minimal()  +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 17, hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),  # Elimina el títol de la llegenda
+                legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+  dev.off() 
+  
+```
+
+##### 1 vs 3
+```{r echo=FALSE}
+
+
+## 1 vs 2
+sp_diff_cluster_1_res_vs3 <- sp_diff_cluster_1_res[order(sp_diff_cluster_1_res$clu1_vs3_lfc_aj, decreasing = T),]
+sp_diff_cluster_1_res_vs3_top25 <- sp_diff_cluster_1_res_vs3[c(1:25),]
+ 
+
+png(paste0("figures/2_barplot_diff_abund_by_log2_clust1_vs_3.png"),res=400,width=3500,height=2000)
+
+  ggplot(sp_diff_cluster_1_res_vs3_top25, aes(x = reorder(sp, clu1_vs3_lfc_aj), y = clu1_vs3_lfc_aj, fill = group_vs3)) +
+  geom_bar(stat = "identity",  color = "black", alpha = 0.7) +
+  scale_fill_manual(values=c("salmon3" ,"#a39dbf"   ))+
+  geom_errorbar(aes(ymin = clu1_vs3_lfc_aj - clu1_vs3_se, ymax = clu1_vs3_lfc_aj + clu1_vs3_se), width = 0.2) +
+  coord_flip() +
+  xlab("Species") +
+  ylab("Log Fold Change (log2)") +
+  ggtitle("Differential Abundance cluster 1 vs cluster 3") +  
+  theme_minimal()  +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 17, hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),  # Elimina el títol de la llegenda
+                legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+  dev.off() 
+  
+```
+
+
+
+
+#### barplot genus
+
+##### 1 vs 2
+
+```{r}
+combined_res <- sp_diff_cluster_1_res
+combined_res <- combined_res[order(combined_res$clu1_vs2_qval), ]
+```
+
+
+
+```{r}
+
+# CLUSTER 1 vs 2 
+table(combined_res$Genus, combined_res$group_vs2)
+
+contingency_table <- table(combined_res$Genus, combined_res$group_vs2)
+# Convertir la taula de contingència a un data.frame
+contingency_df <- as.data.frame(contingency_table)
+
+# Ordenar el data.frame per les freqüències (valors de la taula)
+sorted_df <- contingency_df %>%
+  arrange(desc(Freq))
+
+# Mostrar la taula ordenada
+sorted_df
+
+
+
+colnames(sorted_df) <- c("Genus", "Group", "Freq")
+
+table(sorted_df$Freq == 0) # perque generens enriquits son 0 a deplated i al reves
+# FALSE  TRUE 
+#    818   692 
+
+# FALSE  TRUE 
+#   139   123 
+
+
+table(sorted_df$Freq > 5) # 9
+table(sorted_df$Freq > 10) # 2
+# eliminar aquelles que no tenen una frequencia de 0
+
+sorted_df <- sorted_df[!sorted_df$Freq == 0,]
+
+```
+
+
+```{r}
+# ENRICHED
+combined_res_en <- combined_res[combined_res$group_vs2 == "Enriched",]
+
+combined_res_en
+table(duplicated(combined_res_en$Genus))
+
+
+
+df_count <- combined_res_en %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_especies_gen = dplyr::n())
+
+# Calcular el total d'espècies
+total_especies <- nrow(combined_res_en) #130
+
+# Afegir percentatge a la taula
+df_count$perc <- NA
+df_count$perc <- ((df_count$total_especies_gen / total_especies) * 100)
+ df_count
+
+ 
+ table(duplicated(df_count$Genus))
+ 
+ 
+ 
+ 
+ # Agrupar els gèneres amb percentatge < 1 com "Other"
+df_count_o <- df_count %>%
+  mutate(Genus = ifelse(perc < 1, "Other", as.character(Genus)))
+
+# Recalcular els percentatges després de la modificació
+df_sum <- df_count_o %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_perc = sum(perc))
+
+
+
+
+df_sum <- df_sum[order(df_sum$total_perc, decreasing = F),]
+df_sum$total_perc <- round(df_sum$total_perc, 2) # 29 sp
+```
+
+
+```{r}
+customPal <- c( "#887cbf","steelblue4","#51151FFF" ,"#2B3851FF", "#9e9bb0", "#4a475c", "#fc8d62","salmon3","lightsalmon4","#887cbf","#a39dbf","slateblue4","#D9AD29FF","#483e78", "salmon4" ,"lightblue4","#8da0cb","lightblue2","salmon4", "#d95f02", "lightblue2","#e5c494", "#703030" ,"lightgrey", "#887cbf",  "steelblue3",  "#a6d780", "lightgrey", "salmon3",
+ "#fc8d62", "#39692FFF",
+  "#66c2a5",   "#e78ac3", "#a6d780", 
+  "#b3b3b3")
+
+
+library(scales)
+#customPal <- hue_pal()(30) 
+
+
+
+#library(memisc )
+library(forcats )
+df_sum$Genus <- fct_reorder(df_sum$Genus, df_sum$total_perc, .desc = F)
+
+# Crea el gràfic
+ggplot(df_sum, aes(fill = Genus, y = total_perc, x = "Enriched")) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs(
+    x = "Enriched",   # Nou nom per l'eix X
+    y = "Percentatge" # Nou nom per l'eix Y
+    ) 
+
+
+
+  ggtitle("Títol del Gràfic")  # Títol del gràfic
+```
+
+
+
+
+```{r}
+##### Depleted
+combined_res_sep <- combined_res[combined_res$group_vs2 == "Depleted",]
+
+combined_res_sep
+table(duplicated(combined_res_sep$Genus))
+
+
+
+df_count_dp <- combined_res_sep %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_especies_gen = dplyr::n())
+
+# Calcular el total d'espècies
+total_especies <- nrow(combined_res_sep)
+
+# Afegir percentatge a la taula
+df_count_dp$perc <- NA
+df_count_dp$perc <- ((df_count_dp$total_especies_gen / total_especies) * 100)
+ df_count_dp
+
+ 
+ table(duplicated(df_count_dp$Genus))
+ 
+ 
+ 
+ 
+ # Agrupar els gèneres amb percentatge < 1 com "Other"
+df_count_o_dp <- df_count_dp %>%
+  mutate(Genus = ifelse(perc < 1, "Other", as.character(Genus)))
+
+# Recalcular els percentatges després de la modificació
+df_sum_dp <- df_count_o_dp %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_perc = sum(perc))
+
+
+
+
+df_sum_dp <- df_sum_dp[order(df_sum_dp$total_perc, decreasing = F),]
+df_sum_dp$total_perc <- round(df_sum_dp$total_perc, 2)
+```
+
+
+```{r}
+customPal <- c( "lightcoral", "#2B3851FF","#E37E00FF","#1b9e77", "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF", "#a39dbf", "#DEC18CFF","darkseagreen","#887cbf" , "lightgrey")
+
+library(memisc )
+library(forcats )
+df_sum_dp$Genus <- fct_reorder(df_sum_dp$Genus, df_sum_dp$total_perc, .desc = F)
+
+# Crea el gràfic
+ggplot(df_sum_dp, aes(fill = Genus, y = total_perc, x = "Depleted")) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs(
+    x = "Enriched",   # Nou nom per l'eix X
+    y = "Percentatge" # Nou nom per l'eix Y
+    ) 
+
+
+
+  ggtitle("Títol del Gràfic")  # Títol del gràfic
+```
+
+
+
+```{r}
+
+##### ALL
+
+# ENRICHED
+df_sum_dp$group <- "Depleted"
+
+df_sum$group <- "Enriched" 
+df_sum_all <- rbind(df_sum_dp, df_sum)
+
+
+```
+
+
+```{r}
+
+customPal <- c( "#887cbf","steelblue4","#51151FFF" ,"#2B3851FF", "#9e9bb0", "#4a475c", "#fc8d62","salmon3","lightsalmon4","#887cbf","#a39dbf","slateblue4","#D9AD29FF","#483e78", "salmon4" ,"lightblue4","#8da0cb","lightblue2","salmon4", "#d95f02", "lightblue2","#e5c494", "#703030" ,"lightgrey", "#887cbf",  "steelblue3",  "#a6d780", "lightgrey", "salmon3",
+ "#fc8d62", "#39692FFF",
+  "#66c2a5",   "#e78ac3", "#a6d780", 
+  "#b3b3b3")
+
+customPal <- rep(customPal, length.out = 65)
+
+#D9AD29FF
+
+library(forcats )
+df_sum_all$Genus <- fct_reorder(df_sum_all$Genus, df_sum_all$total_perc, .desc = F)
+
+
+saveRDS(df_sum_all, "taula_perc_genere_>1%_clu1_vs_2.rds") #62 sp
+
+
+# Crea el gràfic
+
+jpeg(paste0("figures/2_barplot_genus_cluster1_vs_2.jpeg"),width=6,height=5,units="in",res=400)
+ggplot(df_sum_all, aes(fill = Genus, y = total_perc, x = group)) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs( title = "Genus % cluster 1 vs cluster 2",
+    x = "",   # Nou nom per l'eix X
+    y = "Percentage" # Nou nom per l'eix Y
+    ) 
+
+dev.off()  
+
+
+
+```
+
+##### 1 vs 3
+
+```{r}
+combined_res <- sp_diff_cluster_1_res
+combined_res <- combined_res[order(combined_res$clu1_vs3_qval), ]
+```
+
+
+
+```{r}
+
+# CLUSTER 1 vs 2 
+table(combined_res$Genus, combined_res$group_vs3)
+
+contingency_table <- table(combined_res$Genus, combined_res$group_vs3)
+# Convertir la taula de contingència a un data.frame
+contingency_df <- as.data.frame(contingency_table)
+
+# Ordenar el data.frame per les freqüències (valors de la taula)
+sorted_df <- contingency_df %>%
+  arrange(desc(Freq))
+
+# Mostrar la taula ordenada
+sorted_df
+
+
+
+colnames(sorted_df) <- c("Genus", "Group", "Freq")
+
+table(sorted_df$Freq == 0)
+# FALSE  TRUE 
+#   819   691 
+# FALSE  TRUE 
+#   260     2 
+
+table(sorted_df$Freq > 5) # 9
+table(sorted_df$Freq > 10) # 2
+# eliminar aquelles que no tenen una frequencia de 0
+
+sorted_df <- sorted_df[!sorted_df$Freq == 0,]
+
+```
+
+
+```{r}
+# ENRICHED
+combined_res_en <- combined_res[combined_res$group_vs3 == "Enriched",]
+
+combined_res_en
+table(duplicated(combined_res_en$Genus))
+
+
+
+df_count <- combined_res_en %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_especies_gen = dplyr::n())
+
+# Calcular el total d'espècies
+total_especies <- nrow(combined_res_en)
+
+# Afegir percentatge a la taula
+df_count$perc <- NA
+df_count$perc <- ((df_count$total_especies_gen / total_especies) * 100)
+ df_count
+
+ 
+ table(duplicated(df_count$Genus))
+ 
+ 
+ 
+ 
+ # Agrupar els gèneres amb percentatge < 1 com "Other"
+df_count_o <- df_count %>%
+  mutate(Genus = ifelse(perc < 1, "Other", as.character(Genus)))
+
+# Recalcular els percentatges després de la modificació
+df_sum <- df_count_o %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_perc = sum(perc))
+
+
+
+
+df_sum <- df_sum[order(df_sum$total_perc, decreasing = F),]
+df_sum$total_perc <- round(df_sum$total_perc, 2) #28
+```
+
+
+```{r}
+
+
+
+library(scales)
+#customPal <- hue_pal()(30) 
+
+
+
+#library(memisc )
+library(forcats )
+df_sum$Genus <- fct_reorder(df_sum$Genus, df_sum$total_perc, .desc = F)
+
+# Crea el gràfic
+ggplot(df_sum, aes(fill = Genus, y = total_perc, x = "Enriched")) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs(
+    x = "Enriched",   # Nou nom per l'eix X
+    y = "Percentatge" # Nou nom per l'eix Y
+    ) 
+
+
+
+  ggtitle("Títol del Gràfic")  # Títol del gràfic
+```
+
+
+
+
+```{r}
+##### Depleted
+combined_res_sep <- combined_res[combined_res$group_vs3 == "Depleted",]
+
+combined_res_sep
+table(duplicated(combined_res_sep$Genus))
+
+
+
+df_count_dp <- combined_res_sep %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_especies_gen = n())
+
+# Calcular el total d'espècies
+total_especies <- nrow(combined_res_sep)
+
+# Afegir percentatge a la taula
+df_count_dp$perc <- NA
+df_count_dp$perc <- ((df_count_dp$total_especies_gen / total_especies) * 100)
+ df_count_dp
+
+ 
+ table(duplicated(df_count_dp$Genus))
+ 
+ 
+ 
+ 
+ # Agrupar els gèneres amb percentatge < 1 com "Other"
+df_count_o_dp <- df_count_dp %>%
+  mutate(Genus = ifelse(perc < 1, "Other", as.character(Genus)))
+
+# Recalcular els percentatges després de la modificació
+df_sum_dp <- df_count_o_dp %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_perc = sum(perc))
+
+
+
+
+df_sum_dp <- df_sum_dp[order(df_sum_dp$total_perc, decreasing = F),]
+df_sum_dp$total_perc <- round(df_sum_dp$total_perc, 2) #37
+```
+
+
+```{r}
+
+df_sum_dp$Genus <- fct_reorder(df_sum_dp$Genus, df_sum_dp$total_perc, .desc = F)
+
+# Crea el gràfic
+ggplot(df_sum_dp, aes(fill = Genus, y = total_perc, x = "Depleted")) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs(
+    x = "Enriched",   # Nou nom per l'eix X
+    y = "Percentatge" # Nou nom per l'eix Y
+    ) 
+
+
+
+  ggtitle("Títol del Gràfic")  # Títol del gràfic
+```
+
+
+
+```{r}
+
+##### ALL
+
+# ENRICHED
+df_sum_dp$group <- "Depleted"
+
+df_sum$group <- "Enriched" 
+df_sum_all <- rbind(df_sum_dp, df_sum)
+```
+
+
+```{r}
+customPal <- c( "#703030" ,"lightgrey", "salmon1","#887cbf","#51151FFF" ,"#2B3851FF", "#9e9bb0", "#4a475c", "#a39dbf","salmon3","lightsalmon4","#D9AD29FF","#483e78", "salmon4" ,"lightblue4","#8da0cb","palegreen4","salmon4","#887cbf", "#d95f02","#E37E00FF", "steelblue4","slateblue4","darkseagreen","lightgrey", "#e5c494", "lightgrey",   "lightblue2","#a6d780", "lightgrey", "salmon3",
+ "#fc8d62", "#39692FFF",
+  "#66c2a5",   "#e78ac3", "#a6d780", 
+  "#ffd92f", "#e5c494", "#b3b3b3")
+
+
+
+ 
+ 
+#D9AD29FF
+
+library(forcats )
+df_sum_all$Genus <- fct_reorder(df_sum_all$Genus, df_sum_all$total_perc, .desc = F)
+
+saveRDS(df_sum_all, "taula_perc_genere_>1%_clu1_vs_3.rds")
+# Crea el gràfic
+
+jpeg(paste0("figures/2_barplot_genus_cluster1_vs_3.jpeg"),width=6,height=5,units="in",res=400)
+ggplot(df_sum_all, aes(fill = Genus, y = total_perc, x = group)) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs( title = "Genus % cluster 1 vs cluster 3",
+    x = "",   # Nou nom per l'eix X
+    y = "Percentage" # Nou nom per l'eix Y
+    ) 
+
+dev.off()  
+
+
+
+```
+
+
+
+
+
+### Cluster 2
+
+
+
+#### Log fold change mean 
+
+
+##### 2 vs 1
+```{r echo=FALSE}
+
+
+## 1 vs 2
+sp_diff_cluster_2_res_vs1 <- sp_diff_cluster_2_res[order(abs(sp_diff_cluster_2_res$clu2_vs1_lfc_aj), decreasing = TRUE), ]
+
+sp_diff_cluster_2_res_vs1_top25 <- sp_diff_cluster_2_res_vs1[c(1:25),]
+ 
+
+png(paste0("figures/2_barplot_diff_abund_by_log2_clust2_vs_1.png"),res=400,width=3550,height=2000)
+
+  ggplot(sp_diff_cluster_2_res_vs1_top25, aes(x = reorder(sp, clu2_vs1_lfc_aj), y = clu2_vs1_lfc_aj, fill = group_vs1)) +
+  geom_bar(stat = "identity",  color = "black", alpha = 0.7) +
+  scale_fill_manual(values=c("salmon3" ,"#a39dbf"  ))+
+  geom_errorbar(aes(ymin = clu2_vs1_lfc_aj - clu2_vs1_se, ymax = clu2_vs1_lfc_aj + clu2_vs1_se), width = 0.2) +
+  coord_flip() +
+  xlab("Species") +
+  ylab("Log Fold Change (log2)") +
+  ggtitle("Differential Abundance cluster 2 vs cluster 1") +  
+  theme_minimal()  +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 17, hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),  # Elimina el títol de la llegenda
+                legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+  dev.off() 
+  
+```
+
+##### 2 vs 3
+```{r echo=FALSE}
+
+
+## 2 vs 2
+sp_diff_cluster_2_res_vs3 <- 
+sp_diff_cluster_2_res[order(abs(sp_diff_cluster_2_res$clu2_vs3_lfc_aj), decreasing = TRUE), ]
+sp_diff_cluster_2_res_vs3_top25 <- sp_diff_cluster_2_res_vs3[c(1:25),]
+ 
+
+png(paste0("figures/2_barplot_diff_abund_by_log2_clust2_vs_3.png"),res=400,width=3550,height=2000)
+
+  ggplot(sp_diff_cluster_2_res_vs3_top25, aes(x = reorder(sp, clu2_vs3_lfc_aj), y = clu2_vs3_lfc_aj, fill = group_vs3)) +
+  geom_bar(stat = "identity",  color = "black", alpha = 0.7) +
+  scale_fill_manual(values=c("salmon3" ,"#a39dbf"  ))+
+  geom_errorbar(aes(ymin = clu2_vs3_lfc_aj - clu2_vs3_se, ymax = clu2_vs3_lfc_aj + clu2_vs3_se), width = 0.2) +
+  coord_flip() +
+  xlab("Species") +
+  ylab("Log Fold Change (log2)") +
+  ggtitle("Differential Abundance cluster 2 vs cluster 3") +  
+  theme_minimal()  +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 17, hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),  # Elimina el títol de la llegenda
+                legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+  dev.off() 
+  
+```
+
+
+
+
+#### barplot genus
+
+##### 2 vs 1
+
+```{r}
+combined_res <- sp_diff_cluster_2_res
+combined_res <- combined_res[order(combined_res$clu2_vs1_qval), ]
+```
+
+
+
+```{r}
+
+# CLUSTER 2 vs 1 
+table(combined_res$Genus, combined_res$group_vs1)
+
+contingency_table <- table(combined_res$Genus, combined_res$group_vs1)
+# Convertir la taula de contingència a un data.frame
+contingency_df <- as.data.frame(contingency_table)
+
+# Ordenar el data.frame per les freqüències (valors de la taula)
+sorted_df <- contingency_df %>%
+  arrange(desc(Freq))
+
+# Mostrar la taula ordenada
+sorted_df
+
+
+
+colnames(sorted_df) <- c("Genus", "Group", "Freq")
+
+table(sorted_df$Freq == 0)
+# FALSE  TRUE 
+#   801  
+# FALSE  TRUE 
+#   157   137 
+
+table(sorted_df$Freq > 5) # 10
+table(sorted_df$Freq > 10) # 2
+# eliminar aquelles que no tenen una frequencia de 0
+
+sorted_df <- sorted_df[!sorted_df$Freq == 0,]
+
+```
+
+
+```{r}
+# ENRICHED
+combined_res_en <- combined_res[combined_res$group_vs1 == "Enriched",]
+
+combined_res_en
+table(duplicated(combined_res_en$Genus))
+
+
+
+df_count <- combined_res_en %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_especies_gen = n())
+
+# Calcular el total d'espècies
+total_especies <- nrow(combined_res_en)
+
+# Afegir percentatge a la taula
+df_count$perc <- NA
+df_count$perc <- ((df_count$total_especies_gen / total_especies) * 100)
+ df_count
+
+ 
+ table(duplicated(df_count$Genus))
+ 
+ 
+ 
+ 
+ # Agrupar els gèneres amb percentatge < 1 com "Other"
+df_count_o <- df_count %>%
+  mutate(Genus = ifelse(perc < 1, "Other", as.character(Genus)))
+
+# Recalcular els percentatges després de la modificació
+df_sum <- df_count_o %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_perc = sum(perc))
+
+
+
+
+df_sum <- df_sum[order(df_sum$total_perc, decreasing = F),]
+df_sum$total_perc <- round(df_sum$total_perc, 2) #29
+```
+
+
+```{r}
+
+df_sum$Genus <- fct_reorder(df_sum$Genus, df_sum$total_perc, .desc = F)
+
+# Crea el gràfic
+ggplot(df_sum, aes(fill = Genus, y = total_perc, x = "Enriched")) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs(
+    x = "Enriched",   # Nou nom per l'eix X
+    y = "Percentatge" # Nou nom per l'eix Y
+    ) 
+
+
+
+  ggtitle("Títol del Gràfic")  # Títol del gràfic
+```
+
+
+
+
+```{r}
+##### Depleted
+combined_res_sep <- combined_res[combined_res$group_vs1 == "Depleted",]
+
+combined_res_sep
+table(duplicated(combined_res_sep$Genus))
+
+
+
+df_count_dp <- combined_res_sep %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_especies_gen = n())
+
+# Calcular el total d'espècies
+total_especies <- nrow(combined_res_sep)
+
+# Afegir percentatge a la taula
+df_count_dp$perc <- NA
+df_count_dp$perc <- ((df_count_dp$total_especies_gen / total_especies) * 100)
+ df_count_dp
+
+ 
+ table(duplicated(df_count_dp$Genus))
+ 
+ 
+ 
+ 
+ # Agrupar els gèneres amb percentatge < 1 com "Other"
+df_count_o_dp <- df_count_dp %>%
+  mutate(Genus = ifelse(perc < 1, "Other", as.character(Genus)))
+
+# Recalcular els percentatges després de la modificació
+df_sum_dp <- df_count_o_dp %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_perc = sum(perc))
+
+
+
+
+df_sum_dp <- df_sum_dp[order(df_sum_dp$total_perc, decreasing = F),]
+df_sum_dp$total_perc <- round(df_sum_dp$total_perc, 2) #34
+```
+
+
+```{r}
+
+
+library(memisc )
+library(forcats )
+df_sum_dp$Genus <- fct_reorder(df_sum_dp$Genus, df_sum_dp$total_perc, .desc = F)
+
+# Crea el gràfic
+ggplot(df_sum_dp, aes(fill = Genus, y = total_perc, x = "Depleted")) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs(
+    x = "Enriched",   # Nou nom per l'eix X
+    y = "Percentatge" # Nou nom per l'eix Y
+    ) 
+
+
+
+  ggtitle("Títol del Gràfic")  # Títol del gràfic
+```
+
+
+
+```{r}
+
+##### ALL
+
+# ENRICHED
+df_sum_dp$group <- "Depleted"
+
+df_sum$group <- "Enriched" 
+df_sum_all <- rbind(df_sum_dp, df_sum) #63
+```
+
+
+```{r}
+customPal <- c( "#703030" , "salmon1","#887cbf","#483e78" ,"palegreen4", "#9e9bb0", "#4a475c", "#a39dbf","#8da0cb","#2B3851FF", "#887cbf", "salmon4" ,"lightblue4","#DEC18CFF","salmon4", "#E37E00FF","steelblue4","slateblue4","lightskyblue3", "#a6d780", "lightgrey",   "lightblue2","lightblue3","lightgrey", "#1b9e77", "salmon3",
+"#D9AD29FF", "#d95f02", "#fc8d62", "#39692FFF",
+  "#51151FFF", "darkseagreen",  "lightgrey",
+  "#66c2a5",   "#e78ac3", "#a6d780", 
+  "#ffd92f", "#e5c494", "#b3b3b3")
+
+
+
+
+
+
+#D9AD29FF
+
+library(forcats )
+df_sum_all$Genus <- fct_reorder(df_sum_all$Genus, df_sum_all$total_perc, .desc = F)
+
+# Crea el gràfic
+
+jpeg(paste0("figures/2_barplot_genus_cluster2_vs_1.jpeg"),width=6,height=5,units="in",res=400)
+ggplot(df_sum_all, aes(fill = Genus, y = total_perc, x = group)) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs( title = "Genus % cluster 2 vs cluster 1",
+    x = "",   # Nou nom per l'eix X
+    y = "Percentage" # Nou nom per l'eix Y
+    ) 
+
+dev.off()  
+
+
+
+```
+
+##### 2 vs 3
+
+```{r}
+combined_res <- sp_diff_cluster_2_res
+combined_res <- combined_res[order(combined_res$clu2_vs3_qval), ]
+```
+
+
+
+```{r}
+
+# CLUSTER 1 vs 2 
+table(combined_res$Genus, combined_res$group_vs3)
+
+contingency_table <- table(combined_res$Genus, combined_res$group_vs3)
+# Convertir la taula de contingència a un data.frame
+contingency_df <- as.data.frame(contingency_table)
+
+# Ordenar el data.frame per les freqüències (valors de la taula)
+sorted_df <- contingency_df %>%
+  arrange(desc(Freq))
+
+# Mostrar la taula ordenada
+sorted_df
+
+
+
+colnames(sorted_df) <- c("Genus", "Group", "Freq")
+
+table(sorted_df$Freq == 0)
+# FALSE  TRUE 
+#   807   613 
+# FALSE  TRUE 
+#   159   135 
+
+table(sorted_df$Freq > 5) # 10
+table(sorted_df$Freq > 10) # 2
+# eliminar aquelles que no tenen una frequencia de 0
+
+sorted_df <- sorted_df[!sorted_df$Freq == 0,]
+
+```
+
+
+```{r}
+# ENRICHED
+combined_res_en <- combined_res[combined_res$group_vs3 == "Enriched",]
+
+combined_res_en
+table(duplicated(combined_res_en$Genus))
+
+
+
+df_count <- combined_res_en %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_especies_gen = n())
+
+# Calcular el total d'espècies
+total_especies <- nrow(combined_res_en)
+
+# Afegir percentatge a la taula
+df_count$perc <- NA
+df_count$perc <- ((df_count$total_especies_gen / total_especies) * 100)
+ df_count
+
+ 
+ table(duplicated(df_count$Genus))
+ 
+ 
+ 
+ 
+ # Agrupar els gèneres amb percentatge < 1 com "Other"
+df_count_o <- df_count %>%
+  mutate(Genus = ifelse(perc < 1, "Other", as.character(Genus)))
+
+# Recalcular els percentatges després de la modificació
+df_sum <- df_count_o %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_perc = sum(perc))
+
+
+
+
+df_sum <- df_sum[order(df_sum$total_perc, decreasing = F),]
+df_sum$total_perc <- round(df_sum$total_perc, 2)
+```
+
+
+```{r}
+
+
+
+library(scales)
+#customPal <- hue_pal()(30) 
+
+
+
+#library(memisc )
+library(forcats )
+df_sum$Genus <- fct_reorder(df_sum$Genus, df_sum$total_perc, .desc = F)
+
+# Crea el gràfic
+ggplot(df_sum, aes(fill = Genus, y = total_perc, x = "Enriched")) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs(
+    x = "Enriched",   # Nou nom per l'eix X
+    y = "Percentatge" # Nou nom per l'eix Y
+    ) 
+
+
+
+  ggtitle("Títol del Gràfic")  # Títol del gràfic
+```
+
+
+
+
+```{r}
+##### Depleted
+combined_res_sep <- combined_res[combined_res$group_vs3 == "Depleted",]
+
+combined_res_sep
+table(duplicated(combined_res_sep$Genus))
+
+
+
+df_count_dp <- combined_res_sep %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_especies_gen = n())
+
+# Calcular el total d'espècies
+total_especies <- nrow(combined_res_sep)
+
+# Afegir percentatge a la taula
+df_count_dp$perc <- NA
+df_count_dp$perc <- ((df_count_dp$total_especies_gen / total_especies) * 100)
+ df_count_dp
+
+ 
+ table(duplicated(df_count_dp$Genus))
+ 
+ 
+ 
+ 
+ # Agrupar els gèneres amb percentatge < 1 com "Other"
+df_count_o_dp <- df_count_dp %>%
+  mutate(Genus = ifelse(perc < 1, "Other", as.character(Genus)))
+
+# Recalcular els percentatges després de la modificació
+df_sum_dp <- df_count_o_dp %>%
+  dplyr::group_by(Genus) %>%
+  dplyr::summarise(total_perc = sum(perc))
+
+
+
+
+df_sum_dp <- df_sum_dp[order(df_sum_dp$total_perc, decreasing = F),]
+df_sum_dp$total_perc <- round(df_sum_dp$total_perc, 2)
+```
+
+
+```{r}
+
+df_sum_dp$Genus <- fct_reorder(df_sum_dp$Genus, df_sum_dp$total_perc, .desc = F)
+
+# Crea el gràfic
+ggplot(df_sum_dp, aes(fill = Genus, y = total_perc, x = "Depleted")) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs(
+    x = "Enriched",   # Nou nom per l'eix X
+    y = "Percentatge" # Nou nom per l'eix Y
+    ) 
+
+
+
+  ggtitle("Títol del Gràfic")  # Títol del gràfic
+```
+
+
+
+```{r}
+
+##### ALL
+
+# ENRICHED
+df_sum_dp$group <- "Depleted"
+
+df_sum$group <- "Enriched" 
+df_sum_all <- rbind(df_sum_dp, df_sum)
+
+
+df_sum_all <- df_sum_all[order(df_sum_all$total_perc, decreasing = T ),] # 60
+
+
+
+```
+
+
+```{r}
+customPal <- c( "#887cbf","steelblue4","#51151FFF" ,"#2B3851FF", "#9e9bb0", "#4a475c", "#fc8d62","salmon3","lightsalmon4","#887cbf","#a39dbf","slateblue4","#D9AD29FF","#483e78", "salmon4" ,"lightblue4","#8da0cb","lightblue2","salmon4", "#d95f02", "lightblue2","lightgrey","#e5c494", "#703030" , "#887cbf",  "steelblue3",  "#a6d780",  "salmon3",
+ "#fc8d62", "#39692FFF",
+  "#66c2a5", "lightgrey",  "#e78ac3", "#a6d780", 
+  "#b3b3b3")
+
+
+
+
+library(forcats )
+df_sum_all$Genus <- fct_reorder(df_sum_all$Genus, df_sum_all$total_perc, .desc = F)
+
+saveRDS(df_sum_all, "taula_perc_genere_>1%_clu2_vs_3.rds")
+
+
+# Crea el gràfic
+
+jpeg(paste0("figures/2_barplot_genus_cluster2_vs_3.jpeg"),width=6,height=5,units="in",res=400)
+ggplot(df_sum_all, aes(fill = Genus, y = total_perc, x = group)) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs( title = "Genus % cluster 2 vs cluster 3",
+    x = "",   # Nou nom per l'eix X
+    y = "Percentage" # Nou nom per l'eix Y
+    ) 
+
+dev.off()  
+
+
+
+```
+
+
+
+
+
+
+
+## e heatmap genus
+
+
+
+#### genus
+
+```{r}
+
+# 1 -Llistat de generes diferencials segons comparativa
+generes_1 <- sp_diff_cluster_1_res$Genus
+generes_2 <- sp_diff_cluster_2_res$Genus
+generes_3 <- sp_diff_cluster_3_res$Genus
+
+# 2 Combinar-los tots i eliminar duplicats 
+generes_dif <- unique(c(generes_1, generes_2, generes_3))
+
+generes_dif #171
+
+```
+
+
+```{r}
+# filtrar pyloseq pels generes d'ineteres: - preparacio taula anundancia
+
+library(phyloseq)
+library(dplyr)
+library(tidyr)
+
+# Assumint que el teu objecte phyloseq es diu "ps"
+ps_genus <- tax_glom(phylo, taxrank = "Genus") # Aglomera a nivell de gènere
+
+# Extreure la taula d'abundància relativa
+otu_rel <- as.data.frame((otu_table(ps_genus))) # genere row, mostres columnes
+
+
+# Extreure la taula de taxonomia
+taxa <- as.data.frame(tax_table(ps_genus))
+
+
+# canviar nom rownames. no es el nom del genere
+table(rownames(otu_rel) %in% rownames(taxa))
+table(identical(rownames(otu_rel) , rownames(taxa)))
+
+rownames(otu_rel) <- taxa$Genus
+
+
+
+# Filtrar per només els gèneres diferencials
+table(generes_dif %in% rownames(otu_rel)  )
+otu_rel_filtered <- otu_rel[rownames(otu_rel) %in% generes_dif,]
+
+
+# Taula de dades final per al heatmap
+otu_table_final <- otu_rel_filtered
+
+
+
+
+
+```
+
+
+
+```{r}
+# calcular la mitjana de cadascun dels generes per cluster
+
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+# Suposem que:
+# - 'otu_table_final' taula d'abundància (files = gèneres, columnes = mostres)
+# - 'data_sample_cluster' és una taula amb les mostres i el seu clúster
+
+
+# dades cluster
+data_sample <- readRDS("data_sample_cluster.rds")
+data_sample$ID <- rownames(data_sample)
+data_sample_cluster <- data_sample[,c("ID"   ,"Cluster_aju")]
+
+
+# 1. Primer, passem de wide a long. taula cada genere, amb la seva abundancia per pacient i cluster
+abund_long <- otu_table_final %>%
+  rownames_to_column(var = "Genus") %>%
+  pivot_longer(-Genus, names_to = "ID", values_to = "Abundance")
+
+# 2. Afegim la informació del clúster
+abund_long <- abund_long %>%
+  left_join(data_sample_cluster, by = "ID")  # sample_info ha de tenir columnes ID i Cluster
+
+
+
+table(abund_long$ID %in% data_sample_cluster$ID)
+
+
+# 3. Calculem l'abundància mitjana per gènere i clúster
+abund_cluster_mean <- abund_long %>%
+  dplyr::group_by(Genus, Cluster_aju) %>%
+  dplyr::summarise(MeanAbundance = mean(Abundance, na.rm = TRUE))
+
+
+
+
+# Ara escalar per cada Genus
+abund_cluster_scaled <- abund_cluster_mean %>%
+  dplyr::group_by(Genus) %>%
+  mutate(ScaledAbundance = scale(MeanAbundance)) %>%
+  ungroup()
+
+
+n_distinct(abund_long$Genus) # 171
+```
+
+
+
+```{r fig.height= 40, fig.width= 10   }
+# HEATMAP OPCIO 1
+# 4. Fem el heatmap
+# my_colors <- c("#a39dbf", "#FFFFFF", "salmon3") # Vermell, blanc, blau
+# 
+# ggplot(abund_cluster_scaled, aes(x = Cluster_aju, y = Genus, fill = ScaledAbundance)) +
+#   geom_tile() +
+#   scale_fill_gradient2(low = "#a39dbf", mid = "#FFFFFF", high = "salmon3", midpoint = 0) +
+#   theme_minimal() +
+#   theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
+
+
+
+
+```
+
+
+```{r fig.height= 40, fig.width= 10 }
+# HEATMAP - TOTS ELS GENERES - 171
+abund_cluster_scaled
+
+library(
+RColorBrewer)
+
+my_colors <-  brewer.pal(10, 'RdBu')
+my_colors <- c("#a39dbf", "#FFFFFF", "salmon3") # Vermell, blanc, blau
+custom_palette <- colorRampPalette(my_colors)
+generated_colors <- custom_palette(10) # Generar 10 colors
+ border_color = 'grey93'
+
+# Transformar les dades en una matriu de genèrics per clusters
+# Reformar les dades en un format adequat
+heatmap_data <- abund_cluster_scaled %>%
+  dplyr::select(Genus, Cluster_aju, ScaledAbundance) %>%  # Selecciona les columnes adequades
+  tidyr::spread(key = Cluster_aju, value = ScaledAbundance) %>%  # Transforma les dades a format matriu
+  column_to_rownames(var = "Genus")  # Converteix "Genus" en noms de files
+
+# Visualitza les dades reformades
+head(heatmap_data)
+ 
+ title<- "Heatmap"
+
+
+library(pheatmap)
+pheatmap(heatmap_data, 
+         cellwidth = 10,
+         cellheight = 10,
+         fontsize = 9,
+         cluster_rows = T, 
+         cluster_cols = FALSE, # No dendogrames
+         main = title,
+         clustering_distance_cols = 'euclidean',
+         clustering_distance_rows = 'euclidean',
+         cutree_cols = 1,
+         fontsize_number = 7,
+         number_color = "black",
+         border_color = border_color,
+         treeheight_row = 0,
+         treeheight_col = 0,
+         col = generated_colors,
+         #display_numbers = matrix_transformat, # Mostrar números (o estrelles si ho tens)
+         scale = "column",
+         angle_col = 45
+)
+
+
+
+```
+
+
+
+
+```{r}
+#  Selecionar els mes rellevants de cadascunda de les comparacions i tornar a plotejar
+
+# carregar taules per cluster (other <1%)
+genere_1vs2 <- readRDS( "taula_perc_genere_>1%_clu1_vs_2.rds")
+genere_1vs2 <- genere_1vs2[order(genere_1vs2$total_perc, decreasing = T ),]
+top_10_1vs2 <- genere_1vs2[c(1:22), ]
+
+
+genere_1vs3 <-readRDS( "taula_perc_genere_>1%_clu1_vs_3.rds")
+genere_1vs3 <- genere_1vs3[order(genere_1vs3$total_perc, decreasing = T ),]
+top_10_1vs3 <- genere_1vs3[ c(1:22),]
+
+genere_2vs3 <-readRDS( "taula_perc_genere_>1%_clu2_vs_3.rds")
+genere_2vs3 <- genere_2vs3[order(genere_2vs3$total_perc, decreasing = T ),]
+top_10_2vs3 <- genere_2vs3[ c(1:22),]
+
+
+table(top_10_1vs2$Genus %in% top_10_1vs3$Genus)
+# FALSE  TRUE 
+#     6    16
+
+table(top_10_1vs2$Genus %in% top_10_2vs3$Genus)
+#   TRUE 
+#     22
+
+
+table(top_10_1vs3$Genus %in% top_10_2vs3$Genus)
+# FALSE  TRUE 
+#     6    16
+
+
+
+
+
+## top 10 / cluster segons percentatge d'especies:
+df_sum_all_top  <- unique(c(top_10_1vs2$Genus,top_10_1vs3$Genus, top_10_2vs3$Genus )) #27 - top 20 per cluster
+
+saveRDS(df_sum_all_top, "top_genere_ANCOMBC.rds")
+
+heatmap_data_top <- heatmap_data[rownames(heatmap_data) %in% df_sum_all_top,]
+
+
+pheatmap(heatmap_data_top, 
+         cellwidth = 10,
+         cellheight = 10,
+         fontsize = 9,
+         cluster_rows = T, 
+         cluster_cols = FALSE, # No dendogrames
+         main = "Top 25 Genera by Percentage of \n Differentially Abundant Species",
+         clustering_distance_cols = 'euclidean',
+         clustering_distance_rows = 'euclidean',
+         cutree_cols = 1,
+         fontsize_number = 7,
+         number_color = "black",
+         border_color = border_color,
+         treeheight_row = 0,
+         treeheight_col = 0,
+         col = generated_colors,
+         #display_numbers = matrix_transformat, # Mostrar números (o estrelles si ho tens)
+         scale = "column",
+         angle_col = 45
+)
+
+
+
+
+heatmap_data_top25_t <- t(heatmap_data_top)
+
+
+
+# Crear el heatmap
+jpeg(paste0("figures/3_Heatmap_top25_genus_by_percentage_sp.jpeg"),width=7,height=5,units="in",res=400)
+pheatmap(heatmap_data_top25_t, 
+         cellwidth = 10,
+         cellheight = 10,
+         fontsize = 7,
+         cluster_rows = F,
+         cluster_cols = T,  # No reordenis després de la nostra ordenació manual
+         main = "Top 25 Gèneres per Abundància",
+         clustering_distance_cols = 'euclidean',
+         clustering_distance_rows = 'euclidean',
+         cutree_rows = 1,
+         fontsize_number = 7,
+         number_color = "black",
+         border_color = border_color,
+         treeheight_row = 0,
+         treeheight_col = 0,
+         col = generated_colors,
+         scale = "column",
+         angle_col = 45
+)
+
+dev.off()
+```
+
+
+#### genus clasificats
+
+
+
+```{r}
+#  Selecionar els mes rellevants de cadascunda de les comparacions i tornar a plotejar
+
+# carregar taules per cluster (other <1%)
+genere_1vs2 <- readRDS( "taula_perc_genere_>1%_clu1_vs_2.rds")
+genere_1vs2 # CAG / F23-B02 / Firm-11 / UBA / UMGS / TF01
+# eliminació taxons no clasificats 
+
+genere_1vs2_clasificat <- genere_1vs2[grep("CAG|F23-B02|Firm-11|UBA|UMGS|TF01|ER4|NK3B98", genere_1vs2$Genus, invert = TRUE), ]
+genere_1vs2_clasificat <- genere_1vs2_clasificat[order(genere_1vs2_clasificat$total_perc, decreasing = T ),]
+top_10_1vs2 <- genere_1vs2_clasificat[c(1:20), ]
+
+
+
+genere_1vs3 <-readRDS( "taula_perc_genere_>1%_clu1_vs_3.rds")
+genere_1vs3_clasificat <- genere_1vs3[grep("CAG|UBA|TF01-11|ER4| F23-B02 |Firm-11|NK3B98|UMGS ", genere_1vs3$Genus, invert = TRUE), ]
+genere_1vs3_clasificat <- genere_1vs3_clasificat[order(genere_1vs3_clasificat$total_perc, decreasing = T ),]
+top_10_1vs3 <- genere_1vs3_clasificat[ c(1:20),]
+
+
+
+genere_2vs3 <-readRDS( "taula_perc_genere_>1%_clu2_vs_3.rds")
+genere_2vs3_clasificat <- genere_2vs3[grep("CAG|UBA|TF01-11|ER4| F23-B02 |Firm-11|NK3B98|UMGS ", genere_2vs3$Genus, invert = TRUE), ]
+genere_2vs3_clasificat <- genere_2vs3_clasificat[order(genere_2vs3_clasificat$total_perc, decreasing = T ),]
+top_10_2vs3 <- genere_2vs3_clasificat[ c(1:20),]
+
+
+table(top_10_1vs2$Genus %in% top_10_1vs3$Genus)
+# FALSE  TRUE 
+#   2    18 
+
+table(top_10_1vs2$Genus %in% top_10_2vs3$Genus)
+#   FALSE  TRUE
+#   3    17 
+
+
+table(top_10_1vs3$Genus %in% top_10_2vs3$Genus)
+# FALSE  TRUE 
+#     5    15 
+
+
+```
+
+
+
+```{r}
+
+
+## top 10 / cluster segons percentatge d'especies:
+df_sum_all_top  <- unique(c(top_10_1vs2$Genus,top_10_1vs3$Genus, top_10_2vs3$Genus )) #29 - top 20 per cluster
+
+saveRDS(df_sum_all_top, "top_genere_ANCOMBC_clasi.rds")
+```
+
+
+
+```{r}
+heatmap_data_top <- heatmap_data[rownames(heatmap_data) %in% df_sum_all_top,]
+
+
+pheatmap(heatmap_data_top, 
+         cellwidth = 10,
+         cellheight = 10,
+         fontsize = 9,
+         cluster_rows = T, 
+         cluster_cols = FALSE, # No dendogrames
+         main = "Top 25 Genera by Percentage of \n Differentially Abundant Species",
+         clustering_distance_cols = 'euclidean',
+         clustering_distance_rows = 'euclidean',
+         cutree_cols = 1,
+         fontsize_number = 7,
+         number_color = "black",
+         border_color = border_color,
+         treeheight_row = 0,
+         treeheight_col = 0,
+         col = generated_colors,
+         #display_numbers = matrix_transformat, # Mostrar números (o estrelles si ho tens)
+         scale = "column",
+         angle_col = 45
+)
+
+
+
+
+heatmap_data_top25_t <- t(heatmap_data_top)
+
+
+
+# Crear el heatmap
+jpeg(paste0("figures/3_Heatmap_top25_genus_by_percentage_sp_clasificats.jpeg"),width=7,height=5,units="in",res=400)
+pheatmap(heatmap_data_top25_t, 
+         cellwidth = 10,
+         cellheight = 10,
+         fontsize = 7,
+         cluster_rows = F,
+         cluster_cols = T,  # No reordenis després de la nostra ordenació manual
+         main = "Top 25 Gèneres per Abundància",
+         clustering_distance_cols = 'euclidean',
+         clustering_distance_rows = 'euclidean',
+         cutree_rows = 1,
+         fontsize_number = 7,
+         number_color = "black",
+         border_color = border_color,
+         treeheight_row = 0,
+         treeheight_col = 0,
+         col = generated_colors,
+         scale = "column",
+         angle_col = 45
+)
+
+dev.off()
+```
+
+
+
+
+
+#### sp.
+
+```{r}
+
+# 1 -Llistat de generes diferencials segons comparativa
+sp_1 <- sp_diff_cluster_1_res$sp
+sp_2 <- sp_diff_cluster_2_res$sp
+sp_3 <- sp_diff_cluster_3_res$sp
+
+# 2 Combinar-los tots i eliminar duplicats 
+sp_dif <- unique(c(sp_1, sp_2, sp_3))
+
+
+
+```
+
+
+```{r}
+# filtrar pyloseq pels generes d'ineteres:
+
+library(phyloseq)
+library(dplyr)
+library(tidyr)
+
+# Assumint que el teu objecte phyloseq es diu "ps"
+ps_genus <- tax_glom(phylo, taxrank = "Genus") # Aglomera a nivell de gènere
+
+# Extreure la taula d'abundància relativa
+otu_rel <- as.data.frame((otu_table(phylo))) # genere row, mostres columnes
+
+
+# Extreure la taula de taxonomia
+taxa <- as.data.frame(tax_table(phylo))
+
+
+# canviar nom rownames. no es el nom del genere
+table(rownames(otu_rel) %in% rownames(taxa))
+table(identical(rownames(otu_rel) , rownames(taxa)))
+
+rownames(otu_rel) <- taxa$Species
+
+
+
+# Filtrar per només els gèneres diferencials
+table(sp_dif %in% rownames(otu_rel)  )
+otu_rel_filtered <- otu_rel[rownames(otu_rel) %in% sp_dif,]
+
+
+# Taula de dades final per al heatmap
+otu_table_final <- otu_rel_filtered
+
+
+
+
+
+```
+
+
+### LFC
+
+```{r}
+# calcular la mitjana de cadascun dels generes per cluster
+
+
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+
+# Suposem que:
+# - 'otu_table_final' taula d'abundància (files = gèneres, columnes = mostres)
+# - 'data_sample_cluster' és una taula amb les mostres i el seu clúster
+
+
+# dades cluster
+data_sample <- readRDS("data_sample_cluster.rds")
+data_sample$ID <- rownames(data_sample)
+data_sample_cluster <- data_sample[,c("ID"   ,"Cluster_aju")]
+
+
+
+# 1. Primer, passem de wide a long
+abund_long <- otu_table_final %>%
+  rownames_to_column(var = "sp") %>%
+  pivot_longer(-sp, names_to = "ID", values_to = "Abundance")
+
+# 2. Afegim la informació del clúster
+abund_long <- abund_long %>%
+  left_join(data_sample_cluster, by = "ID")  # sample_info ha de tenir columnes ID i Cluster
+
+
+
+table(abund_long$ID %in% data_sample_cluster$ID)
+
+
+# 3. Calculem l'abundància mitjana per gènere i clúster
+abund_cluster_mean <- abund_long %>%
+  dplyr::group_by(sp, Cluster_aju) %>%
+  dplyr::summarise(MeanAbundance = mean(Abundance, na.rm = TRUE))
+
+
+
+
+# Ara escalar per cada sp
+abund_cluster_scaled <- abund_cluster_mean %>%
+  dplyr::group_by(sp) %>%
+  mutate(ScaledAbundance = scale(MeanAbundance)) %>%
+  ungroup()
+
+
+n_distinct(abund_long$sp) # 433
+```
+
+
+
+```{r fig.height= 40, fig.width= 10   }
+# HEATMAP OPCIO 1
+# 4. Fem el heatmap
+my_colors <- c("#a39dbf", "#FFFFFF", "salmon3") # Vermell, blanc, blau
+
+ggplot(abund_cluster_scaled, aes(x = Cluster_aju, y = sp, fill = ScaledAbundance)) +
+  geom_tile() +
+  scale_fill_gradient2(low = "#a39dbf", mid = "#FFFFFF", high = "salmon3", midpoint = 0) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1))
+
+
+
+
+```
+
+
+```{r fig.height= 40, fig.width= 10 }
+# HEATMAP OPCIO 2
+abund_cluster_scaled
+
+
+my_colors <-  brewer.pal(10, 'RdBu')
+my_colors <- c("#a39dbf", "#FFFFFF", "salmon3") # Vermell, blanc, blau
+custom_palette <- colorRampPalette(my_colors)
+generated_colors <- custom_palette(10) # Generar 10 colors
+ border_color = 'grey93'
+
+# Transformar les dades en una matriu de genèrics per clusters
+# Reformar les dades en un format adequat
+heatmap_data <- abund_cluster_scaled %>%
+  dplyr::select(sp, Cluster_aju, ScaledAbundance) %>%  # Selecciona les columnes adequades
+  tidyr::spread(key = Cluster_aju, value = ScaledAbundance) %>%  # Transforma les dades a format matriu
+  column_to_rownames(var = "sp")  # Converteix "Genus" en noms de files
+
+# Visualitza les dades reformades
+head(heatmap_data)
+ 
+ title<- "Heatmap"
+
+
+library(pheatmap)
+pheatmap(heatmap_data, 
+         cellwidth = 10,
+         cellheight = 10,
+         fontsize = 9,
+         cluster_rows = T, 
+         cluster_cols = FALSE, # No dendogrames
+         main = title,
+         clustering_distance_cols = 'euclidean',
+         clustering_distance_rows = 'euclidean',
+         cutree_cols = 1,
+         fontsize_number = 7,
+         number_color = "black",
+         border_color = border_color,
+         treeheight_row = 0,
+         treeheight_col = 0,
+         col = generated_colors,
+         #display_numbers = matrix_transformat, # Mostrar números (o estrelles si ho tens)
+         scale = "column",
+         angle_col = 45
+)
+
+
+
+```
+
+
+```{r}
+# TOP25
+
+##top25 de les 3 comparacions, segons lfc
+
+# 1 -Llistat de generes diferencials segons comparativa (ordenar pel lfc absolut negatius tambe tenir en comte)
+#sp_1_2 <- sp_diff_cluster_1_res[order(sp_diff_cluster_1_res$clu1_vs2_lfc_aj, decreasing = T), ]
+sp_1_2 <- sp_diff_cluster_1_res[order(abs(sp_diff_cluster_1_res$clu1_vs2_lfc_aj), decreasing = TRUE), ]
+sp_1_2 <- sp_1_2[c(1:10),]
+
+#sp_1_3 <- sp_diff_cluster_1_res[order(sp_diff_cluster_1_res$clu1_vs3_lfc_aj, decreasing = T), ]
+sp_1_3 <- sp_diff_cluster_1_res[order(abs(sp_diff_cluster_1_res$clu1_vs3_lfc_aj), decreasing = TRUE), ]
+sp_1_3 <- sp_1_3[c(1:10),]
+  
+  
+#sp_2_3 <- sp_diff_cluster_2_res[order(sp_diff_cluster_2_res$clu2_vs3_lfc_aj, decreasing = T), ]
+sp_2_3 <- sp_diff_cluster_2_res[order(abs(sp_diff_cluster_2_res$clu2_vs3_lfc_aj), decreasing = TRUE), ]
+sp_2_3 <- sp_2_3[c(1:10),]
+  
+  
+
+
+# 2 Combinar-los tots i eliminar duplicats 
+sp_lfc_dif <- unique(c(sp_1_2$sp, sp_1_3$sp, sp_2_3$sp)) # 28
+
+
+
+
+
+
+
+table(rownames(heatmap_data) %in% sp_lfc_dif)
+heatmap_data_top25 <- heatmap_data[rownames(heatmap_data) %in% sp_lfc_dif,]
+
+```
+
+
+```{r}
+# plotejar top25
+
+
+
+jpeg(paste0("figures/3_Heatmap_top_sp_by_percentage_sp.jpeg"),width=8,height=5,units="in",res=300)
+pheatmap(heatmap_data_top25, 
+         cellwidth = 10,
+         cellheight = 10,
+         fontsize = 9,
+         cluster_rows = T, 
+         cluster_cols = FALSE, # No dendogrames
+         main = "Top sp by lfc",
+         clustering_distance_cols = 'euclidean',
+         clustering_distance_rows = 'euclidean',
+         cutree_cols = 1,
+         fontsize_number = 7,
+         number_color = "black",
+         border_color = border_color,
+         treeheight_row = 0,
+         treeheight_col = 0,
+         col = generated_colors,
+         #display_numbers = matrix_transformat, # Mostrar números (o estrelles si ho tens)
+         scale = "column",
+         angle_col = 45
+)
+dev.off()
+
+```
+
+
+
+
+

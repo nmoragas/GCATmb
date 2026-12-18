@@ -1,0 +1,73 @@
+---
+title: "6_unificació_GO_KEGG"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+R studi -> ondemand
+
+
+```{r include=FALSE}
+setwd("/mnt/nas-0/hydra/ubs/shared/projects/microbiome/GCATmb/7_humann3_functionality/6_unificació_GO_KEGG")
+
+library(phyloseq)
+BiocManager::install(c("clusterProfiler", "org.Hs.eg.db", "enrichplot", "RCy3"))
+
+
+library(clusterProfiler)
+library(org.Hs.eg.db)    # Canvia si no és Humà
+library(enrichplot)
+library(RCy3)
+library(dplyr)
+
+```
+
+
+
+
+
+
+################################
+# 0 Càrrega de les dades  
+################################
+
+```{r}
+# DADES GO:
+GO_cluster_1_res <- read.xlsx("../4_analisis_diferenencial_humann_GO/GO_diff_ANCOM_cluster_1_res.xlsx")
+GO_cluster_2_res <- read.xlsx("../4_analisis_diferenencial_humann_GO/GO_diff_ANCOM_cluster_2_res.xlsx")
+GO_cluster_3_res <- read.xlsx("../4_analisis_diferenencial_humann_GO/GO_diff_ANCOM_cluster_3_res.xlsx")
+
+
+
+# DADES KEGG
+KEGG_cluster_1_res <- read.xlsx("../5_analisis_diferencial_kegg/KEGG_diff_ANCOM_cluster_1_res.xlsx")
+KEGG_cluster_2_res <- read.xlsx("../5_analisis_diferencial_kegg/KEGG_diff_ANCOM_cluster_2_res.xlsx")
+KEGG_cluster_3_res <- read.xlsx("../5_analisis_diferencial_kegg/KEGG_diff_ANCOM_cluster_3_res.xlsx")
+
+```
+
+
+```{r}
+# Select CLUSTER 1 UP vs 2
+GO_1_up_vs2 <- GO_cluster_1_res[GO_cluster_1_res$clu1_vs2_qval < 0.05,]
+GO_1_up_vs2 <- GO_1_up_vs2[GO_1_up_vs2$clu1_vs2_lfc_aj > 0,]
+
+GO_1_up_vs2_ID <- GO_1_up_vs2$GO_ID # 977
+
+
+KEGG_1_up_vs2 <- KEGG_cluster_1_res[KEGG_cluster_1_res$clu1_vs2_qval < 0.05,]
+KEGG_1_up_vs2 <- KEGG_1_up_vs2[KEGG_1_up_vs2$clu1_vs2_lfc_aj > 0,]
+
+KEGG_1_up_vs2_ID <- KEGG_1_up_vs2$KEGG_ID # 1275
+
+
+c1_up_vs2 <- c(GO_1_up_vs2_ID, KEGG_1_up_vs2_ID)
+
+write.table(c1_up_vs2, "c1_up_vs2.txt", row.names = F, quote = F, col.names = F)
+```
+

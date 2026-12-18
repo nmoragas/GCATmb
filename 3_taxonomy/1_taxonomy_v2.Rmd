@@ -1,0 +1,546 @@
+---
+title: "1_taxonomy"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+
+
+
+
+```{r include=FALSE}
+library(dplyr)
+library(phyloseq)
+library(microViz)
+library(ggplot2)
+
+library(zCompositions)
+
+```
+
+
+
+```{r}
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/3_taxonomy")
+
+colours <- c("lightgrey","#a39dbf" )
+
+
+customPal <- c("#887cbf" , "lightgrey", "#2B3851FF","#E37E00FF","#1b9e77", "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF", "#7570b3", "#DEC18CFF","darkseagreen", "lightcoral","#eeeeee")
+
+
+```
+
+
+
+################################
+# 0 LOAD DATA 
+################################
+
+
+
+Modificar segons el que es vulgui mirar:
+
+```{r}
+phylo <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC_net.rds")
+# CANVI v2: objecte _BEC_net (N=1,292 mostres analitzades), no _BEC (N=1,300)
+
+
+table(phyloseq::sample_data(phylo)$Sex)
+# (amb _BEC_net han de sortir 679 dones)
+
+
+
+abund <- as.data.frame(t(otu_table(phylo)))
+
+
+# modificar colnames
+# Exemple d'un dataframe
+colnames(abund) <- gsub(".*;", "", colnames(abund))
+
+
+```
+
+
+##########################
+#   1  Nº especies identificades
+##########################
+
+
+## TOTES
+
+```{r}
+# Nº sp (sense filtrar)
+
+dim(abund)
+
+# 4518 especies
+
+#quantes son 0 a totes les mostres:
+sum(colSums(abund) == 0)
+# 3 especies amb tot 0
+
+
+#abund <- abund[!colSums(abund) == 0,]
+
+# totals amb counts: 
+dim(abund)
+# 4515
+```
+
+## SP amb abundància relativa > 0,1% en >= 5% de les mostres
+
+```{r}
+
+# Matrix filter
+filter_matrix = function(count_matrix, relabundance_filter = 0.001, nsamples_filter = 1){
+  # species in columns
+  relabundance_matrix = t(apply(count_matrix, 1, function(x) {return(x/sum(x))}))
+  keep = apply(relabundance_matrix, 2, function(x) {return(length(which(x > relabundance_filter)))})
+  keep = names(keep[keep >= nsamples_filter])
+  return(count_matrix[, keep])
+}
+
+
+
+
+# filtre 5%: manté només aquelles espècies que estan presents en almenys el 5% del total de mostres de la matriu d'abundància.
+abund_filt <- filter_matrix(abund,nsamples_filter = ceiling(nrow(abund)*0.05))
+
+ntaxa <- data.frame(Species=c(ncol(abund),ncol(abund_filt)))
+rownames(ntaxa) <- c("Nofilt","Filtered")
+ntaxa ## Nombre d'espècies abans i després de filtrar
+
+# especies 502 es troben minim a un 5% de les mostres
+sum(colSums(abund_filt) == 0)
+
+# total 502 especies
+
+# CANVI v2: els RECOMPTES de llinatges (gèneres/famílies/fílums) es fan sobre les 502 espècies analitzades.
+# La COMPOSICIÓ (figures 2A-D i percentatges) es fa sobre totes les espècies de les 1,292 mostres,
+# igual que fixes/f03_taxonomy_reads.R del supervisor (Bacillota 65.1%, Bacteroidota 24.2%).
+sp_names <- gsub(".*;", "", taxa_names(phylo))
+phylo502 <- prune_taxa(taxa_names(phylo)[sp_names %in% colnames(abund_filt)], phylo)
+ntaxa(phylo502)  # ha de donar 502
+nsamples(phylo)  # ha de donar 1292
+
+# Recomptes de llinatges de les 502 espècies (han de donar 183 / 57 / 10)
+tt <- as.data.frame(as(tax_table(phylo502), "matrix"))
+sapply(c("Genus", "Family", "Phylum"), function(r) length(unique(tt[[r]])))
+
+# Percentatge mitjà per mostra a cada rang (mitjana de proporcions per mostra)
+pct_rank <- function(ps, rank) {
+  otu <- as(otu_table(ps), "matrix")
+  if (!taxa_are_rows(ps)) otu <- t(otu)          # taxons a files
+  rel <- sweep(otu, 2, colSums(otu), "/")          # proporcions per mostra
+  agg <- rowsum(rel, as(tax_table(ps), "matrix")[, rank])
+  out <- data.frame(taxon = rownames(agg), mean_pct = 100 * rowMeans(agg))
+  out[order(-out$mean_pct), ]
+}
+
+# Genus Family Phylum 
+#    183     57     10 
+```
+
+
+
+
+
+##################################
+#  2 PLOT sp ABUNDANCIA GENERAL
+##################################
+
+
+
+```{r}
+# Prep dades:
+
+##Dades amb zeros substituits (pas necessari per anàlisis composicionals)
+zeros_abund <- cmultRepl(abund_filt, output = "p-counts", method = "SQ") 
+
+
+
+
+# El "centre" es la mitjana (geomètrica) de cada espècie (variable)
+#abund_centre <- coda.base::center(zeros_abund) -> no funciona
+abund_centre <- coda.base::center(zeros_abund)
+
+class(zeros_abund)
+
+```
+
+
+
+```{r message=FALSE, warning=FALSE, include=FALSE}
+
+#jpeg(paste0("figures/Barplot_Average_abundance_all.jpeg"),width=10,height=5,units="in",res=300)
+plotImp(abund_centre,rel_imp = F, margin = 15,main="Average abundance (species)") ### per a posar les 50 més abundants
+par(mar=c(4,4,4,4))
+#dev.off()
+
+
+```
+
+
+```{r message=FALSE, warning=FALSE, include=FALSE, fig.height=8}
+
+jpeg(paste0("figures/Average_abundance_top25_all.jpeg"),width=8,height=6,units="in",res=300)
+plotImp(abund_centre,rel_imp = F, margin = 15,nfeat = 25,main="Average abundance (species) - Top 25") ### per a posar les 50 més abundants
+par(mar=c(4,4,4,4))
+dev.off()
+
+```
+
+
+
+##########################
+#   3 MICROVIZ   
+##########################
+
+
+
+##########################
+##      PHYLUM
+##########################
+
+```{r}
+
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77", "#eeeeee")
+
+# no sorted
+p_ordre_mostres <- phylo  %>% tax_fix(unknowns = c("Not_defined")) %>%
+  tax_transform("compositional") %>% # No usaria el rarefied, simplement TSS
+  comp_barplot(
+    tax_level = "Phylum", sample_order = "asis", n_taxa = 5, other_name = "Other", 
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    # sample_order = t(unique(p$data[,'Sample']))
+  ) +
+  coord_flip()  +
+  labs(y = 'Relative abundance', x = 'Samples', title = NULL) +
+  theme(axis.text.y = element_blank(), 
+        axis.ticks.y = element_blank(), 
+        axis.text.x = element_text(size = 14), 
+        plot.title = element_text(size = 21, hjust = 0.5, face = 'bold'), 
+        legend.text = element_text(size = 12, hjust = 0), 
+        axis.title = element_text(size=14), 
+        legend.title = element_text(size = 15))
+
+p_ordre_mostres # Print the plot
+
+```
+
+
+
+
+```{r fig.height=7, fig.width=10, include=FALSE}
+
+# ordenat per Bacillota
+
+
+
+p2<-phylo %>%
+  tax_fix(unknowns = c("Not_defined", "NA")) %>%  # CANVI v2: igual que als altres rangs
+  tax_agg("Phylum") %>%
+  tax_transform("compositional") %>%
+  ps_arrange(desc(Bacillota), .target = "otu_table") %>%
+  comp_barplot(tax_level = "Phylum", sample_order = "asis", 
+               n_taxa = 5, other_name = "Other", 
+               taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+               palette = customPal,
+               merge_other = FALSE, bar_outline_colour = "#bcbcbc") +
+  #coord_flip() +
+  labs(y = 'Relative abundance', x = 'Samples', title = "Phylum Composition by Sample") +
+  theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(), axis.text.x = element_text(size = 14), 
+        plot.title = element_text(size = 21, hjust = 0.5, face = 'bold'), legend.text = element_text(size = 12, hjust = 0), axis.title = element_text(size=14), 
+        legend.title = element_text(size = 15))+
+  theme_classic() + 
+  theme(legend.position = "bottom",
+        legend.text = element_text(size = 15),  # Aumenta el tamaño de la letra de la leyenda
+        legend.title = element_text(size = 15),
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+    panel.grid.major = element_blank(),  # Remove major grid lines
+    panel.grid.minor = element_blank(),  # Remove minor grid lines
+    panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_blank(),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(size = 18)
+  ) 
+  
+p2
+ 
+
+ggsave(plot = p2, filename = "figures/Bacillota_phylum.jpeg", width =8 , height =5 ,  dpi=400)
+
+```
+
+
+```{r}
+# CANVI v2: percentatge mitjà per mostra, totes les espècies, 1,292 mostres
+phylum_abundance <- pct_rank(phylo, "Phylum")
+phylum_abundance  # Bacillota ~65.1, Bacteroidota ~24.2
+```
+
+
+##########################
+##      FAMILY
+##########################
+
+```{r}
+# no sorted
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+
+
+p_ordre_mostres <- phylo  %>% tax_fix(unknowns = c("Not_defined")) %>%
+  tax_transform("compositional") %>% # No usaria el rarefied, simplement TSS
+  comp_barplot(
+    tax_level = "Family", sample_order = "asis", n_taxa = 10, other_name = "Other", 
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    # sample_order = t(unique(p$data[,'Sample']))
+  ) +
+
+  labs(y = 'Relative abundance', x = 'Samples', title = NULL) +
+  theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(), axis.text.x = element_text(size = 14), 
+        plot.title = element_text(size = 21, hjust = 0.5, face = 'bold'), legend.text = element_text(size = 12, hjust = 0), axis.title = element_text(size=14), 
+        legend.title = element_text(size = 15))
+
+p_ordre_mostres # Print the plot
+
+```
+
+
+
+
+```{r fig.height=7, fig.width=10, include=FALSE}
+
+# ordenat per Bacillota
+p2<-phylo%>%
+  tax_fix(unknowns = c("Not_defined", "NA")) %>% # Seguir aquest ordre del tax_fix per solucionar problema
+  tax_agg("Family")%>%
+  ps_arrange(desc(Lachnospiraceae), .target = "otu_table") %>%
+  comp_barplot(tax_level = "Family", sample_order = "asis", 
+               n_taxa = 10, other_name = "Other", 
+               taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+               palette = customPal,
+               merge_other = FALSE, bar_outline_colour = "#bcbcbc") +
+ 
+  labs(y = 'Relative abundance', x = 'Samples', title = "Family Composition by Sample") +
+   theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(), axis.text.x = element_text(size = 14), 
+        plot.title = element_text(size = 21, hjust = 0.5, face = 'bold'), legend.text = element_text(size = 12, hjust = 0), axis.title = element_text(size=14), 
+        legend.title = element_text(size = 15))+
+  theme_classic() + 
+  theme(legend.position = "bottom",
+        legend.text = element_text(size = 15),  # Aumenta el tamaño de la letra de la leyenda
+        legend.title = element_text(size = 15),
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+    panel.grid.major = element_blank(),  # Remove major grid lines
+    panel.grid.minor = element_blank(),  # Remove minor grid lines
+    panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_blank(),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(size = 18)
+  ) 
+p2
+
+
+
+ggsave(plot = p2, filename = "figures/Lachnospiraceae_family.jpeg", width =8 , height =5 ,  dpi=400)
+
+```
+
+
+
+
+```{r}
+# CANVI v2: percentatge mitjà per mostra
+Family_abundance <- pct_rank(phylo, "Family")
+Family_abundance
+```
+
+
+##########################
+##     GENUS
+##########################
+
+```{r}
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+
+
+# GENUS
+
+p_ordre_mostres <- phylo  %>% tax_fix(unknowns = c("Not_defined","NA")) %>%
+  tax_transform("compositional") %>% # No usaria el rarefied, simplement TSS
+  comp_barplot(
+    tax_level = "Genus", sample_order = "asis", n_taxa = 10, other_name = "Other", 
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    # sample_order = t(unique(p$data[,'Sample']))
+  ) +
+  coord_flip()  +
+  labs(y = 'Relative abundance', x = 'Samples', title = NULL) +
+  theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(), axis.text.x = element_text(size = 14), 
+        plot.title = element_text(size = 21, hjust = 0.5, face = 'bold'), legend.text = element_text(size = 12, hjust = 0), axis.title = element_text(size=14), 
+        legend.title = element_text(size = 15))
+
+p_ordre_mostres # Print the plot
+
+
+phylo %>%
+  comp_barplot(
+    tax_level = "Genus", n_taxa = 14, other_name = "Other",
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    # sample_order = t(unique(p$data[,'Sample']))
+  ) +
+  coord_flip()  +
+  labs(x = NULL, y = NULL) + ggtitle("Most abundant species") 
+  #theme(axis.text.y = element_blank(), axis.ticks.y = element_blank())
+```
+
+
+```{r}
+
+
+p2<-phylo%>%
+  tax_fix(unknowns = c("Not_defined", "NA")) %>% # Seguir aquest ordre del tax_fix per solucionar problema
+  tax_agg("Genus")%>%
+  ps_arrange(desc(Prevotella), .target = "otu_table") %>%
+  comp_barplot(tax_level = "Genus", sample_order = "asis", 
+               n_taxa = 10, other_name = "Other", 
+               taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+               palette = customPal,
+               merge_other = FALSE, bar_outline_colour = "#bcbcbc") +
+   labs(y = 'Relative abundance', x = 'Samples', title = "Genus Composition by Sample") +
+ theme_classic() + 
+  theme(legend.position = "bottom",
+        legend.text = element_text(size = 15),  # Aumenta el tamaño de la letra de la leyenda
+        legend.title = element_text(size = 15),
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+    panel.grid.major = element_blank(),  # Remove major grid lines
+    panel.grid.minor = element_blank(),  # Remove minor grid lines
+    panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_blank(),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(size = 18)
+  ) 
+p2
+
+ggsave(plot = p2, filename = "figures/Prevotella_genus.jpeg", width =8 , height =5 ,  dpi=400)
+
+
+
+```
+
+
+
+```{r}
+# CANVI v2: percentatge mitjà per mostra
+Genus_abundance <- pct_rank(phylo, "Genus")
+Genus_abundance
+```
+
+
+##########################
+##     SPECIES
+##########################
+
+```{r}
+
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+
+p_ordre_mostres <- phylo  %>% tax_fix(unknowns = c("Not_defined","NA")) %>%
+  tax_transform("compositional") %>% # No usaria el rarefied, simplement TSS
+  comp_barplot(
+    tax_level = "Species", sample_order = "asis", n_taxa = 10, other_name = "Other", 
+    taxon_renamer = function(x) gsub("_"," ",x),
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    # sample_order = t(unique(p$data[,'Sample']))
+  ) +
+  coord_flip()  +
+  labs(y = 'Relative abundance', x = 'Samples', title = NULL) +
+  theme(axis.text.y = element_blank(), axis.ticks.y = element_blank(), axis.text.x = element_text(size = 14), 
+        plot.title = element_text(size = 21, hjust = 0.5, face = 'bold'), legend.text = element_text(size = 12, hjust = 0), axis.title = element_text(size=14), 
+        legend.title = element_text(size = 15))
+
+p_ordre_mostres # Print the plot
+
+
+```
+
+
+
+```{r}
+# Em surt un error i no puc aquesta última.
+
+
+
+
+p2<-phylo%>%
+  tax_fix(unknowns = c("Not_defined", "NA")) %>% # Seguir aquest ordre del tax_fix per solucionar problema
+  tax_agg("Species")%>%
+  ps_arrange(desc(Faecalibacterium_prausnitzii), .target = "otu_table") %>%
+  comp_barplot(tax_level = "Species", sample_order = "asis", 
+               n_taxa = 10, other_name = "Other", 
+               # taxon_renamer = function(x) gsub("_"," ",x),
+               palette = customPal,
+               merge_other = FALSE, bar_outline_colour = "#bcbcbc") +
+   labs(y = 'Relative abundance', x = 'Samples', title = "Species Composition by Sample") +
+ theme_classic() + 
+  theme(legend.position = "bottom",
+        legend.text = element_text(size = 15),  # Aumenta el tamaño de la letra de la leyenda
+        legend.title = element_text(size = 15),
+        strip.text.x = element_text(size = 15),
+        strip.background = element_blank(),
+    panel.grid.major = element_blank(),  # Remove major grid lines
+    panel.grid.minor = element_blank(),  # Remove minor grid lines
+    panel.background = element_blank(),
+        axis.line = element_line(colour = "black"),
+        axis.text.x = element_blank(),  
+        axis.text.y = element_text(size = 15),  
+        axis.title = element_text(size = 15),   
+        plot.title = element_text(size = 18)
+  ) 
+p2
+
+
+ggsave(plot = p2, filename = "figures/Fprausnitzi_specie.jpeg", width =8 , height =5 ,  dpi=400)
+ggsave(plot = p2, filename = "figures/Fprausnitzi_specie_llegenda.jpeg", width =15 , height =5 ,  dpi=400)
+```
+
+
+```{r}
+# CANVI v2: percentatge mitjà per mostra
+Species_abundance <- pct_rank(phylo, "Species")
+Species_abundance
+```
+
+

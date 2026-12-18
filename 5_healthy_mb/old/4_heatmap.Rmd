@@ -1,0 +1,616 @@
+---
+title: "3_heatmap"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+
+
+```{r include=FALSE}
+
+library(phyloseq)
+library(ggplot2)
+
+library(microViz)
+
+library(microbiome)
+library(openxlsx)
+
+library(mia)
+library(ggpubr )
+
+#library(tidyr)
+library(dplyr)
+
+library(ggplot2)
+
+```
+
+
+#########################
+# 0 DATA PREPARATION
+#########################
+
+
+## Declaració de funcions
+
+```{r}
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/normalization.R")
+
+```
+
+
+## Càrrega de les dades  
+
+
+Modificar segons el que es vulgui mirar:
+
+
+```{r}
+
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/5_healthy_mb")
+
+# colours
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+colour <- c("#a39dbf","#D9AD29FF","salmon3"  )
+```
+
+
+```{r}
+# phyloseq object
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC.rds")
+zeros_abund <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/zeros_abund_sp.rds") 
+
+
+otu_table <- as.data.frame(otu_table(t(phylo)))
+
+# healthy_score
+heatlhy_score <- readRDS("heatlhy_score.rds")  
+
+
+
+# especies resultants lm
+lm_healthy_sp <- readRDS("2.2_results_lm_healthy_score.rds")
+
+lm_healthy_sp
+
+table(lm_healthy_sp$group)
+
+
+# clr 
+clr_abund<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/clr_species_BEC.rds") #219
+```
+
+
+
+
+```{r}
+
+# prep dades
+
+## select sp lm
+top_50 <- lm_healthy_sp[1:50,]
+species_list <- top_50$Species
+
+tax_table <- as.data.frame(tax_table(phylo))
+
+table(lm_healthy_sp$Species %in% tax_table$Species )
+tax_table_sel <- tax_table[tax_table$Species %in%  lm_healthy_sp$Species ,]
+  
+  
+  
+filtered_phylo <- prune_taxa(taxa_names(phylo) %in% rownames(tax_table_sel), phylo)
+
+## afegir heatlhy_var
+sample_table <- data.frame(sample_data(filtered_phylo))
+
+identical(rownames(sample_table), rownames(heatlhy_score))
+sample_data(filtered_phylo) <- sample_data(heatlhy_score)
+
+
+sample_table <- heatlhy_score
+sample_table
+
+
+table(sample_table$heatlhy_var)
+# Healthy  Moderate Unhealthy 
+#     875       399        25 
+```
+
+
+
+
+
+
+################################
+# 1 Heatmap 
+################################
+
+
+1 posar clr_abnd a phyloseq object i tornar a provar amb el micrviz object - RES
+
+```{r, fig.height= 10, fig.width= 5}
+
+
+library(RColorBrewer)
+library(ComplexHeatmap)
+
+
+# prep dades
+# ordenar
+lm_healthy_sp <- lm_healthy_sp[order(abs(lm_healthy_sp$LogFC), decreasing = TRUE), ]
+
+
+
+## select sp lm
+top_50 <- lm_healthy_sp[1:25,]
+species_list <- top_50$Species
+
+tax_table <- as.data.frame(tax_table(phylo))
+
+table(species_list %in% colnames(clr_abund))
+identical(species_list, colnames(clr_abund) )
+
+
+# select top 50
+clr_abund_top50 <- clr_abund[colnames(clr_abund) %in% species_list]
+
+
+
+```
+
+
+```{r, fig.height= 10, fig.width= 15}
+# PROVA 3 HEATMAP: OK
+# https://biostatsquid.com/step-by-step-heatmap-tutorial-with-pheatmap/
+
+# Create sample data ===================================================
+# colnames = samples / rownames = bacteri
+data <- as.matrix(t(scale(clr_abund_top50)))
+
+ 
+
+# afegir altres covariable
+covariates3 <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/covariates_diversity_all.rds")
+table(rownames(covariates3) %in% rownames(heatlhy_score))
+identical(rownames(covariates3) , rownames(heatlhy_score ))
+
+Mediterranean_diet <- covariates3$Mediterranean_diet_rv
+cancer <- covariates3$cancer_rv
+
+
+# Annotations ===================================================
+# create a data frame for column annotation
+table(colnames(data) %in% rownames(heatlhy_score ))
+identical(colnames(data) , rownames(heatlhy_score ))
+
+
+colnames(heatlhy_score)
+ann_df <- heatlhy_score[,c(1:3,17:18)]
+ann_df <- cbind(ann_df, Mediterranean_diet, cancer)
+  
+
+
+ann_colors <- list(  heatlhy_var = c("Healthy" = "#a39dbf", "Moderate" = "#D9AD29FF", 
+              "Unhealthy" = "salmon3"),
+  heatlhy_score = brewer.pal(5, 'BrBG'),
+  antibiotic = c("No" = "#BD5630FF", "Yes" = "#DEC18CFF"),
+  Sex = c("Male" = "#d95f02", "Female" = "#D9AD29FF"),
+  Age = brewer.pal(5, 'Blues'),
+  Mediterranean_diet = c("Low" = "lightgrey", "Medium" = "darkseagreen", 
+              "High" = "#39692FFF"),
+  cancer= c("No" = "#D8D8D8FF", "Yes" = "#2B3851FF")
+  )
+
+my_colors <-  brewer.pal(10, 'RdBu')
+#my_colors <- colorRampPalette(c("salmon3" ,"lightgrey", "#7570b3"))(10)
+
+
+
+
+# Heatmap ===================================================
+# si funciona
+# sense ordenar
+pheatmap(data, 
+         cluster_rows = T, cluster_cols = T, # set to FALSE if you want to remove the dendograms
+         clustering_distance_cols = 'euclidean',
+         scale="row",
+         clustering_distance_rows = 'euclidean',
+         clustering_method = 'complete',
+         col = my_colors,
+         annotation_col = ann_df,
+         annotation_colors = ann_colors,
+         show_rownames = T,
+         show_colnames = F)
+```
+
+
+
+```{r}
+# extracio cluster------------------ pendent
+
+customPal <- c("#887cbf" , "lightgrey", "#2B3851FF","#E37E00FF","#1b9e77", "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF", "#7570b3", "#DEC18CFF","darkseagreen", "lightcoral","#eeeeee")
+
+
+
+library(stats )
+
+# cluster
+hclust(data, method = "complete", members = NULL)
+
+
+mtcars.clust <- cbind(data, 
+                      cluster = stats::cutree(res$tree_row, 
+                                       k = 3))
+
+```
+
+
+```{r, fig.height= 10, fig.width= 15}
+# ordenant
+ordered_columns <- ann_df[order(ann_df$heatlhy_var),]
+
+
+
+# Ordena 'data' en la mateixa ordre
+ordered_data <- data[, rownames(ordered_columns)]
+
+# Genera el heatmap amb les columnes ordenades
+pheatmap(ordered_data, 
+         cluster_rows = T, cluster_cols =F, # set to FALSE if you want to remove the dendograms
+         clustering_distance_cols = 'euclidean',
+         scale="row",
+         clustering_distance_rows = 'euclidean',
+         clustering_method = 'complete',
+         col = my_colors,
+         annotation_col = ann_df,
+         annotation_colors = ann_colors,
+         show_rownames = T,
+         show_colnames = F)
+```
+
+
+seguents ideas
+
+
+
+################################
+# 2 Heatmap - correlation 
+################################
+
+
+2 generar un heat map pero que sigui de *correlacio* de les especies amb les variables que conformen el healthy score (incloen aquets)?
+          -> en aquest cas hi ha codi (veure imatge poerpoint)
+
+```{r}
+
+
+
+
+```
+
+
+
+
+################################
+# 3 Pieplot
+################################
+
+
+
+3 o no fer res i fer algun tipus de plot amb el % que representa el genere de les sp selecionades amb lm (per a la figura no nomes posar un taula). Perque l'interesant es que en primer lloc hi ha els bacteroides ()
+
+## Enriched
+
+```{r}
+# ENRICHED
+lm_healthy_sp_en <- lm_healthy_sp[lm_healthy_sp$group == "Enriched",]
+
+lm_healthy_sp_en
+table(duplicated(lm_healthy_sp_en$Genus))
+
+
+
+df_count <- lm_healthy_sp_en %>%
+  group_by(Genus) %>%
+  summarise(total_especies_gen = n())
+
+# Calcular el total d'espècies
+total_especies <- nrow(lm_healthy_sp_en)
+
+# Afegir percentatge a la taula
+df_count$perc <- NA
+df_count$perc <- ((df_count$total_especies_gen / total_especies) * 100)
+ df_count
+
+ 
+ table(duplicated(df_count$Genus))
+ 
+ 
+ 
+ 
+ # Agrupar els gèneres amb percentatge < 1 com "Other"
+df_count_o <- df_count %>%
+  mutate(Genus = ifelse(perc < 3, "Other", as.character(Genus)))
+
+# Recalcular els percentatges després de la modificació
+df_sum <- df_count_o %>%
+  group_by(Genus) %>%
+  summarise(total_perc = sum(perc))
+
+
+
+
+df_sum <- df_sum[order(df_sum$total_perc, decreasing = F),]
+df_sum$total_perc <- round(df_sum$total_perc, 2)
+```
+
+
+```{r}
+customPal <- c( "lightcoral", "#2B3851FF","#E37E00FF","#1b9e77", "salmon3","#a39dbf", "lightgrey","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF" ,"darkseagreen","#887cbf" , "lightgrey")
+
+library(memisc )
+library(forcats )
+df_sum$Genus <- fct_reorder(df_sum$Genus, df_sum$total_perc, .desc = F)
+
+# Crea el gràfic
+ggplot(df_sum, aes(fill = Genus, y = total_perc, x = "Enriched")) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs(
+    x = "Enriched",   # Nou nom per l'eix X
+    y = "Percentatge" # Nou nom per l'eix Y
+    ) 
+
+
+
+  ggtitle("Títol del Gràfic")  # Títol del gràfic
+```
+
+
+## Depleted
+
+```{r}
+# ENRICHED
+lm_healthy_sp_sep <- lm_healthy_sp[lm_healthy_sp$group == "Depleted",]
+
+lm_healthy_sp_sep
+table(duplicated(lm_healthy_sp_sep$Genus))
+
+
+
+df_count_dp <- lm_healthy_sp_sep %>%
+  group_by(Genus) %>%
+  summarise(total_especies_gen = n())
+
+# Calcular el total d'espècies
+total_especies <- nrow(lm_healthy_sp_sep)
+
+# Afegir percentatge a la taula
+df_count_dp$perc <- NA
+df_count_dp$perc <- ((df_count_dp$total_especies_gen / total_especies) * 100)
+ df_count_dp
+
+ 
+ table(duplicated(df_count_dp$Genus))
+ 
+ 
+ 
+ 
+ # Agrupar els gèneres amb percentatge < 1 com "Other"
+df_count_o_dp <- df_count_dp %>%
+  mutate(Genus = ifelse(perc < 3, "Other", as.character(Genus)))
+
+# Recalcular els percentatges després de la modificació
+df_sum_dp <- df_count_o_dp %>%
+  group_by(Genus) %>%
+  summarise(total_perc = sum(perc))
+
+
+
+
+df_sum_dp <- df_sum_dp[order(df_sum_dp$total_perc, decreasing = F),]
+df_sum_dp$total_perc <- round(df_sum_dp$total_perc, 2)
+```
+
+
+```{r}
+customPal <- c( "lightcoral", "#2B3851FF","#E37E00FF","#1b9e77", "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF", "#a39dbf", "#DEC18CFF","darkseagreen","#887cbf" , "lightgrey")
+
+library(memisc )
+library(forcats )
+df_sum_dp$Genus <- fct_reorder(df_sum_dp$Genus, df_sum_dp$total_perc, .desc = F)
+
+# Crea el gràfic
+ggplot(df_sum_dp, aes(fill = Genus, y = total_perc, x = "Depleted")) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs(
+    x = "Enriched",   # Nou nom per l'eix X
+    y = "Percentatge" # Nou nom per l'eix Y
+    ) 
+
+
+
+  ggtitle("Títol del Gràfic")  # Títol del gràfic
+```
+
+## ALL
+
+```{r}
+# ENRICHED
+df_sum_dp$group <- "Depleted"
+
+df_sum$group <- "Enriched" 
+df_sum_all <- rbind(df_sum_dp, df_sum)
+```
+
+
+```{r}
+customPal <- c( "darkseagreen", "darkseagreen2" ,"#2B3851FF","#39692FFF","#1b9e77", "#483e78","#d95f02","lightcoral","#eda974" ,"#51151FFF", "#887cbf", "#DEC18CFF","#a39dbf","salmon3" , "lightgrey")
+
+
+#D9AD29FF
+library(memisc )
+library(forcats )
+df_sum_all$Genus <- fct_reorder(df_sum_all$Genus, df_sum_all$total_perc, .desc = F)
+
+# Crea el gràfic
+
+jpeg(paste0("figures/3_barplot_genus_Enriched_Depleted.jpeg"),width=6,height=5,units="in",res=300)
+ggplot(df_sum_all, aes(fill = Genus, y = total_perc, x = group)) + 
+  geom_bar(position = "fill", stat = "identity") + 
+  
+  scale_fill_manual(values = customPal)+
+  theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0, size = 18),   # Mida de lletra del títol del gràfic
+        legend.position = "right",
+        axis.line = element_line(color = "black", size = 0.5))   +
+  labs( title = "Genus percentage",
+    x = "",   # Nou nom per l'eix X
+    y = "Percentage" # Nou nom per l'eix Y
+    ) 
+
+dev.off()  
+```
+
+
+
+
+# A BORRRARRRRR
+
+```{r}
+# All
+
+
+lm_healthy_sp
+
+
+df_count <- lm_healthy_sp_en %>%
+  group_by(Genus) %>%
+  summarise(total_especies_gen = n())
+
+# Calcular el total d'espècies
+total_especies <- nrow(lm_healthy_sp_en)
+
+# Afegir percentatge a la taula
+df_count$perc <- NA
+df_count$perc <- ((df_count$total_especies_gen / total_especies) * 100)
+ df_count
+
+ 
+ table(duplicated(df_count$Genus))
+ 
+ 
+ 
+ 
+ # Agrupar els gèneres amb percentatge < 1 com "Other"
+df_count_o <- df_count %>%
+  mutate(Genus = ifelse(perc < 2, "Other", as.character(Genus)))
+
+# Recalcular els percentatges després de la modificació
+df_sum <- df_count_o %>%
+  group_by(Genus) %>%
+  summarise(total_perc = sum(perc))
+
+
+
+
+df_sum <- df_sum[order(df_sum$total_perc, decreasing = F),]
+df_sum$total_perc <- round(df_sum$total_perc, 2)
+```
+
+```{r}
+# PRVES PLOTSS
+
+
+# Crear el pie chart
+ggplot(df_sum, aes(x = "", y = total_perc, fill = Genus)) +
+  geom_bar(stat = "identity", width = 1, color = "white") +
+  coord_polar(theta = "y") +  # Crear el gràfic de sectors
+  theme_void() +  # Eliminem les línies de la graella
+  theme(legend.title = element_blank()) +  # No mostrar el títol de la llegenda
+  labs(title = "Distribució del Percentatge per Gènere")  # Títol del gràfic
+
+library(ggplot2)
+library(tidyverse)
+
+# Get the positions
+df2 <- count.data %>% 
+  mutate(csum = rev(cumsum(rev(total_perc))), 
+         pos = total_perc/2 + lead(csum, 1),
+         pos = if_else(is.na(pos), total_perc/2, pos))
+
+
+ggplot(count.data, aes(x = "", y = total_perc, fill = Genus)) +
+  geom_col(width = 1, color = 1) +
+  geom_text(aes(label = total_perc),
+            position = position_stack(vjust = 0.5)) +
+  coord_polar(theta = "y") +
+  guides(fill = guide_legend(title = "Group")) +
+  scale_y_continuous(breaks = df2$pos, labels = df_sum$Genus) +
+  scale_fill_manual(values = customPal) +
+  theme(axis.ticks = element_blank(),
+        axis.title = element_blank(),
+        axis.text = element_text(size = 15), 
+        legend.position = "none", # Removes the legend
+        panel.background = element_rect(fill = "white"))
+
+
+
+
+
+count.data <- df_sum %>%
+  arrange(desc(Genus)) %>%
+  mutate(lab.ypos = cumsum(total_perc) - 0.5*total_perc)
+count.data
+
+
+
+
+count.data <- count.data[order(count.data$total_perc, decreasing = F),]
+count.data$total_perc <- round(count.data$total_perc, 2)
+
+customPal <- c("#887cbf" , "lightgrey", "#2B3851FF","#E37E00FF","#1b9e77", "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF", "#7570b3", "#DEC18CFF","darkseagreen", "lightcoral","#eeeeee")
+
+ggplot(count.data, aes(x = "", y = total_perc, fill = Genus)) +
+  geom_bar(stat = "identity", color = "white") +
+  coord_polar(theta = "y")+
+  geom_text(aes(y = lab.ypos, label = total_perc), color = "black")+
+  scale_fill_manual(values = customPal) +
+  theme_void()
+
+
+
+
+```
+

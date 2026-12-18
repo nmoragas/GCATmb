@@ -1,0 +1,1530 @@
+---
+title: "Diversity analysis"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+
+# ÍNDEX
+
+# Llibreries
+
+```{r include=FALSE}
+library(phyloseq)
+library(zCompositions)
+
+library(compositions)
+library(vegan)
+library(ecodist)
+library(microbiome)
+library(ggplot2)
+library(ggrepel)
+
+
+
+library(ade4)
+library(phyloseq)
+library(reshape2)
+library(coda.base)
+library(microViz)
+library(cowplot)
+library(fossil)
+library(DescTools)
+library(RVAideMemoire)
+library(picante)
+library(ape)
+library(philr)
+library(ggpubr)
+
+
+
+
+#library(ALDEx2) no l'he pogut intalar
+```
+
+
+
+# Declaració de funcions
+
+```{r warning=FALSE}
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/normalization.R")
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/importancies.R")
+
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_functions.R")
+
+
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_similarity.R")
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_pca.R")
+
+
+
+
+```
+
+
+```{r}
+
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/3_diversity_analysis")
+
+# colours
+custom_palette <- c("#5d48b8", "goldenrod", "#2B3851FF","#E37E00FF","#1b9e77", "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF", "#7570b3", "#DEC18CFF","darkseagreen", "lightcoral","#eeeeee")
+
+
+```
+
+
+
+################################
+# Càrrega de les dades  
+################################
+
+
+```{r}
+data_dir <- "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/4_tax_glom/"
+
+ps_gcat_phylum<-readRDS(paste0(data_dir,"ps_gcat_phylum.rds"))
+
+ps_gcat_family<-readRDS(paste0(data_dir,"ps_gcat_family.rds"))
+
+ps_gcat_genus<-readRDS(paste0(data_dir,"ps_gcat_genus.rds"))
+
+ps_gcat_specie<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject.rds")
+
+
+```
+
+```{r eval=FALSE, include=FALSE}
+## 
+
+extract_last_part <- function(name) {
+  # Dividir el nom per `;` i obtenir l'últim element
+  parts <- strsplit(name, ";")[[1]]
+  tail(parts, n = 1)
+}
+
+# Aplicar la funció als noms de les columnes
+
+colnames(sp_gcat) <- sapply(colnames(sp_gcat), extract_last_part)
+
+  
+ 
+```
+
+
+```{r eval=FALSE, include=FALSE}
+# Extracting otu_tables
+
+ph_gcat<-as.data.frame(t(otu_table(ps_gcat_phylum))) # We desire the samples as rows, not columns.
+
+fam_gcat<-as.data.frame(t(otu_table(ps_gcat_family))) # We desire the samples as rows, not columns.
+
+gen_gcat<-as.data.frame(t(otu_table(ps_gcat_genus))) # We desire the samples as rows, not columns.
+
+sp_gcat<-as.data.frame(t(otu_table(ps_gcat_specie))) # We desire the samples as rows, not columns.
+
+
+```
+
+
+
+```{r eval=FALSE, include=FALSE}
+## modif colnames sp (nomes sp)
+
+extract_last_part <- function(name) {
+  # Dividir el nom per `;` i obtenir l'últim element
+  parts <- strsplit(name, ";")[[1]]
+  tail(parts, n = 1)
+}
+
+# Aplicar la funció als noms de les columnes
+
+colnames(sp_gcat) <- sapply(colnames(sp_gcat), extract_last_part)
+
+  
+ 
+```
+
+
+
+
+
+########################################
+# Transformacions de les dades   
+########################################
+
+```{r eval=FALSE, include=FALSE}
+# Aquí construirem les diferents transformacions de les dades d'abundància per a tenir-les disponibles en les anàlisis de diversitat
+##Dades filtrades amb el filtre d'en Joan Mas.
+
+
+# phylum
+abund_filt_phylum <- filter_matrix(ph_gcat,nsamples_filter = ceiling(nrow(ph_gcat)*0.05)) 
+ntaxa_phylum <- data.frame(phylum=c(ncol(ph_gcat),ncol(abund_filt_phylum)))
+rownames(ntaxa_phylum) <- c("Nofilt","Filtered")
+ntaxa_phylum ## Nombre x abans i després de filtrar
+# Nofilt	1299			
+# Filtered	1035	
+
+
+
+# family
+abund_filt_fam <- filter_matrix(fam_gcat,nsamples_filter = ceiling(nrow(fam_gcat)*0.05)) 
+ntaxa_fam <- data.frame(family=c(ncol(fam_gcat),ncol(abund_filt_fam)))
+rownames(ntaxa_fam) <- c("Nofilt","Filtered")
+ntaxa_fam 
+# Nofilt	211			
+# Filtered	73	
+
+
+# genere
+abund_filt_gen <- filter_matrix(gen_gcat,nsamples_filter = ceiling(nrow(gen_gcat)*0.05)) 
+ntaxa_gen <- data.frame(genere=c(ncol(gen_gcat),ncol(abund_filt_gen)))
+rownames(ntaxa_gen) <- c("Nofilt","Filtered")
+ntaxa_gen 
+# Nofilt	1037			
+# Filtered	219	
+
+
+# species
+abund_filt_sp <- filter_matrix(sp_gcat,nsamples_filter = ceiling(nrow(sp_gcat)*0.05)) 
+ntaxa_sp <- data.frame(species=c(ncol(sp_gcat),ncol(abund_filt_sp)))
+rownames(ntaxa_sp) <- c("Nofilt","Filtered")
+ntaxa_sp 
+# Nofilt	4518			
+# Filtered	498	
+
+
+```
+           Species
+ Nofilt      4611
+ Filtered     508
+
+```{r eval=FALSE, include=FALSE}
+##Dades amb zeros substituits (pas necessari per anàlisis composicionals)
+
+# zeros_phylum<-cmultRepl(ph_gcat, output = "p-counts",method = "SQ")
+# 
+# zeros_family<-cmultRepl(fam_gcat, output = "p-counts",method = "SQ",z.warning = 0.95)
+# 
+# zeros_genus<-cmultRepl(gen_gcat, output = "p-counts",method = "SQ",z.warning = 0.95)
+# 
+# zeros_specie<-cmultRepl(sp_gcat, output = "p-counts",method = "SQ",z.warning = 0.95)
+
+
+
+##Dades amb zeros substituits (pas necessari per anàlisis composicionals) -> dades filtrades
+zeros_phylum<-cmultRepl(abund_filt_phylum, output = "p-counts",method = "SQ")
+
+zeros_family<-cmultRepl(abund_filt_fam, output = "p-counts",method = "SQ",z.warning = 0.95)
+
+zeros_genus<-cmultRepl(abund_filt_gen, output = "p-counts",method = "SQ",z.warning = 0.95)
+
+zeros_specie<-cmultRepl(abund_filt_sp, output = "p-counts",method = "SQ",z.warning = 0.95)
+```
+
+No. adjusted imputations:  12515 
+Warning message:
+In cmultRepl(abund_filt, output = "p-counts", method = "SQ") :
+  Column(s) containing more than 80% zeros/unobserved values were found (check it out using zPatterns).
+                    (You can use the z.warning argument to modify the warning threshold).
+
+
+```{r eval=FALSE, include=FALSE}
+## Transformació clr
+
+set.seed(123)
+clr_phylum<-compositions::clr(zeros_phylum)
+
+clr_family<-compositions::clr(zeros_family)
+
+clr_genus<-compositions::clr(zeros_genus)
+
+clr_species<-compositions::clr(zeros_specie)
+
+
+clr_phylum<-as.data.frame(clr_phylum)
+clr_family<-as.data.frame(clr_family)
+clr_genus<-as.data.frame(clr_genus)
+clr_species<-as.data.frame(clr_species)
+
+
+# save
+saveRDS(clr_phylum,"clr_phylum.rds")
+saveRDS(clr_family,"clr_family.rds")
+saveRDS(clr_genus,"clr_genus.rds")
+saveRDS(clr_species,"clr_species.rds")
+```
+
+```{r}
+# load data
+
+clr_phylum<- readRDS("clr_phylum.rds")
+clr_family<-readRDS("clr_family.rds")
+clr_genus<-readRDS("clr_genus.rds")
+clr_species<-readRDS("clr_species.rds")
+```
+
+
+
+
+################################################ ESTIC PER AQUI
+
+
+######################################
+# Centre i matriu de variació  
+######################################
+
+
+## ALL
+
+```{r}
+# El "centre" es la mitjana (geomètrica) de cada espècie (variable)
+#abund_centre <- coda.base::center(zeros_abund) -> no funciona
+abund_centre <- coda.base::center(zeros_specie)
+
+```
+
+
+```{r message=FALSE, warning=FALSE, include=FALSE}
+
+jpeg(paste0("figures/2_Average abundance_top50","_sp_.jpeg"),width=10,height=5,units="in",res=300)
+plotImp(abund_centre,rel_imp = F, margin = 20,nfeat = 50,main="Average abundance (species) - Top50") ### per a posar les 50 més abundants
+par(mar=c(4,4,4,4))
+dev.off()
+
+
+# Matriu de variació (ara mateix no és gaire important)
+# abund_var <- estudi_compvar(zeros_shotgun) -- zeros_shotgun ???
+```
+
+
+```{r}
+
+# plot sense cntneg
+knitr::include_graphics(paste0("figures/2_Average abundance_top50","_sp_.jpeg"))
+
+```
+
+
+
+
+## CASE vs CONTROL------------------------ borrar?
+
+```{r}
+###info covariables #S
+covariates <- data.frame(sample_data(phylo)) 
+
+###info de si és cas o control (generació variable target CAS - CONTROL)
+target <- factor(covariates$COHORT) 
+names(target) <- rownames(sample_data(phylo))
+identical(names(target),rownames(abund))
+
+target <- target[ rownames(covariates)]
+
+# Mirada a ses covariables
+summary(covariates)
+```
+
+
+
+############################
+# Estudi dels zeros  
+############################
+
+```{r}
+
+# PRE
+
+zeros <-  rowMeans( abund   ==0)
+
+
+#statistics
+kruskal_zeros <- kruskal.test(rowMeans(abund==0)~target)
+kruskal_zeros$p.value
+
+jpeg(paste0("figures/2.1_Proportion of zeros by sample_PRE","_",phylo_type,".jpeg"),width=10,height=10,units="in",res=300)
+ggplot(data.frame(Proportion=zeros,Group=target), aes(x=Proportion, fill=Group)) +   geom_density(alpha=.45) +  
+  xlim(0,1) +
+  ggtitle("Sparsity", subtitle = paste0("Kruskal-Wallis chi-squared. p-vaule: ", kruskal_zeros$p.value)) +  
+  scale_fill_manual(values = c("coral2","steelblue2" ))+
+  labs(x = "Proportion of zeros by sample") +
+  theme_classic() 
+dev.off()
+```
+
+
+
+```{r}
+# POST
+
+zeros <-  rowMeans( abund_filt   ==0)
+
+#statistics
+kruskal_zeros <- kruskal.test(rowMeans(abund_filt==0)~target)
+kruskal_zeros$p.value
+
+
+#plot
+
+jpeg(paste0("figures/2.1_Proportion of zeros by sample_POST","_",phylo_type,".jpeg"),width=10,height=10,units="in",res=300)
+ggplot(data.frame(Proportion=zeros,Group=target), aes(x=Proportion, fill=Group)) +   geom_density(alpha=.45) +  
+  xlim(0,1) +
+  ggtitle("Post-filtering Sparsity", subtitle = paste0("p-vaule: ", kruskal_zeros$p.value)) +  
+  scale_fill_manual(values = c("coral2","steelblue2" ))+
+   labs(x = "Proportion of zeros by sample")+
+  theme_classic() 
+dev.off()
+
+
+
+
+```
+
+
+
+```{r fig.height=20, fig.width=25, warning=FALSE, include=FALSE}
+
+# És probable que ara mateix no es vegi res. Ja ho revisarem més endavant.
+ # he guardat el plot a ma perque genera una taula molt gran que hem molesta al rmd
+jpeg(paste0("figures/zeros_plot","_",phylo_type,".jpeg"),width=25,height=20,units="in",res=300)
+zPatterns(abund_filt,label=0,bar.labels = T)
+par(mar=c(4,4,4,4))
+dev.off()
+
+
+
+```
+```{r}
+# plot amb cnt neg
+knitr::include_graphics(paste0("figures/zeros_plot","_",phylo_type,".jpeg"))
+
+```
+
+
+
+
+##########################
+# MicroViz 
+##########################
+
+
+## case vs controls
+```{r fig.height=7, fig.width=10, include=FALSE}
+# Representació de les freqüències de les N espècies més comunes, per mostra
+# M'estic basant aquí en el codi de na Blanca /mnt/hydra/ubs/shared/projects/microbiome/pipelines/MicroViz.R
+
+# From phyloseq object
+# the samples are ordered default from the Bray-Curtis dissimilarity matrix
+
+# First, we customize a palette. The default one is used for 16S and a personalized one for shotgun
+library("microViz")
+
+# customPal <- tax_palette(
+#   data = phylo, rank = "Species", pal = "brewerPlus", n = 30, add = c(Other = "#eeeeee")
+# )
+# 
+# tax_palette_plot(customPal)
+# customPal <- customPal[c(1:15, 31)]
+
+
+
+customPal <- c("#AD8082FF","lightblue4", "#2B3851FF","#E37E00FF","#1b9e77", "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF", "#7570b3", "#DEC18CFF","darkseagreen", "lightcoral","#eeeeee")
+
+p <- phylo %>%
+  comp_barplot(
+    tax_level = "Species", n_taxa = 14, other_name = "Other",
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    #sample_order = rownames(abund)
+  ) +
+  coord_flip()  +
+  #labs(x = NULL, y = NULL) + 
+  ggtitle("  Most abundant species") +
+   labs(x = NULL, y = NULL) + ggtitle("Most abundant species") 
+  #theme(axis.text.y = element_blank(), axis.ticks.y = element_blank())
+
+jpeg(paste0("figures/freqüències_MicroViz_","_",phylo_type,".jpeg"),width=15,height=20,units="in",res=300)
+p
+dev.off()
+```
+
+
+
+
+```{r }
+# plot amb cnt neg
+knitr::include_graphics(paste0("figures/freqüències_MicroViz_","_",phylo_type,".jpeg"))
+
+```
+
+
+
+```{r fig.height=7, fig.width=10, warning=FALSE}
+# MicroViz separat per tipus mostra
+
+
+jpeg(paste0("figures/freqüències_MicroViz_by_sample","_",phylo_type,".jpeg"),width=15,height=20,units="in",res=300)
+phylo %>%
+  comp_barplot(
+    tax_level = "Species", n_taxa = 14, other_name = "Other", 
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    ) +
+  facet_wrap(vars(COHORT), scales = "free") + # scales = "free" is IMPORTANT!
+  coord_flip() +
+  labs(x = NULL, y = NULL) +
+  ggtitle("Most abundant species"
+  ) 
+  #+ theme(axis.ticks.y = element_blank(), strip.text = element_text(face = "bold"))
+dev.off()
+
+
+
+```
+
+
+```{r }
+# plot amb cnt neg
+knitr::include_graphics(paste0("figures/freqüències_MicroViz_by_sample","_",phylo_type,".jpeg"))
+
+```
+
+
+```{r fig.height=7, fig.width=10,warning=FALSE}
+
+
+# "Genus "
+
+customPal_g <- tax_palette(
+  data = phylo, rank = "Genus", pal = "brewerPlus", n = 20, add = c(Other = "#eeeeee")
+)
+tax_palette_plot(customPal_g)
+customPal_g <- customPal_g[c(1:15, 21)]
+
+phylo %>%
+  comp_barplot(
+    tax_level = "Genus", n_taxa = 15, other_name = "Other",
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal_g,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+  ) +
+  facet_wrap(vars(COHORT), scales = "free") + # scales = "free" is IMPORTANT!
+  coord_flip() +
+  labs(x = NULL, y = NULL) +
+  ggtitle("Most abundant genus"
+  ) 
+#+ theme(axis.ticks.y = element_blank(), strip.text = element_text(face = "bold"))
+
+
+```
+
+
+```{r warning=FALSE}
+# AJUNTAR per grup
+# SPECIES
+library(paletteer)
+
+  
+
+
+p3 <- phylo %>%
+  #ps_select(Status_.PN.) %>% # avoids lots of phyloseq::merge_samples warnings
+  #ps_filter(DiseaseState != "IBDundef") %>%
+  phyloseq::merge_samples(group = "COHORT") %>%
+  comp_barplot(tax_level = "Species", n_taxa = 14,other_name = "Other",  bar_width = 0.8,  taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal, merge_other = FALSE, bar_outline_colour = "#bcbcbc",) +
+  coord_flip() + labs(x = NULL, y = NULL)
+
+
+
+
+
+jpeg(paste0("figures/a1_freqüències_MicroViz_bygroup_",phylo_type,".jpeg"),width=8,height=5,units="in",res=300)
+p3
+dev.off()
+
+
+```
+
+
+
+```{r}
+# plot amb cnt neg
+knitr::include_graphics(paste0("figures/a1_freqüències_MicroViz_bygroup_",phylo_type,".jpeg"))
+
+```
+
+## cancer type
+
+
+```{r fig.height=7, fig.width=10, warning=FALSE}
+# MicroViz separat per tipus mostra
+
+phylo %>%
+  comp_barplot(
+    tax_level = "Species", n_taxa = 15, other_name = "Other", 
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    ) +
+  facet_wrap(vars(Primary_tumor_origin), scales = "free") + # scales = "free" is IMPORTANT!
+  coord_flip() +
+  labs(x = NULL, y = NULL) +
+  ggtitle("Most abundant species"
+  ) 
+  #+ theme(axis.ticks.y = element_blank(), strip.text = element_text(face = "bold"))
+```
+
+## antibiotics
+
+
+```{r fig.height=7, fig.width=10, warning=FALSE}
+# MicroViz separat per tipus mostra
+
+phylo %>%
+  comp_barplot(
+    tax_level = "Species", n_taxa = 15, other_name = "Other", 
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    ) +
+  facet_wrap(vars(factor(oral_antibiotic!="No" | antibiotic_injection !="No")), scales = "free") + # scales = "free" is IMPORTANT!
+  coord_flip() +
+  labs(x = NULL, y = NULL) +
+  ggtitle("Most abundant species"
+  ) 
+  #+ theme(axis.ticks.y = element_blank(), strip.text = element_text(face = "bold"))
+ 
+
+#factor(oral_antibiotic!="No" | antibiotic_injection !="No")
+
+```
+
+## sex
+
+
+```{r fig.height=7, fig.width=10, warning=FALSE}
+# MicroViz separat per tipus mostra
+
+phylo %>%
+  comp_barplot(
+    tax_level = "Species", n_taxa = 15, other_name = "Other", 
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    ) +
+  facet_wrap(vars(sex), scales = "free") + # scales = "free" is IMPORTANT!
+  coord_flip() +
+  labs(x = NULL, y = NULL) +
+  ggtitle("Most abundant species"
+  ) 
+  #+ theme(axis.ticks.y = element_blank(), strip.text = element_text(face = "bold"))
+ 
+
+#factor(oral_antibiotic!="No" | antibiotic_injection !="No")
+
+```
+
+## age
+
+```{r}
+
+samples <- sample_data(phylo)
+
+
+summary(samples$age)
+# Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
+#  19.30   52.64   62.80   62.31   72.40   88.35 
+
+
+# >40
+# 40-60
+# [60 -80
+#>80]
+
+
+samples$age_range <- samples$age
+
+#Afegir NA 
+
+ 
+# oral_antibiotic
+samples$age_range[samples$age_range<40] <- "<40"
+samples$age_range[samples$age_range>=40 & samples$age_range<60 ] <- "[40-60)"
+samples$age_range[samples$age_range>=60 & samples$age_range<70] <- "[60-70)"
+samples$age_range[samples$age_range>=70] <-  ">=70)"
+
+
+table(samples$age_range)
+
+sample_data(phylo)$age_range <- samples$age_range
+
+```
+
+
+```{r fig.height=7, fig.width=10, warning=FALSE}
+# MicroViz separat per tipus mostra
+
+phylo %>%
+  comp_barplot(
+    tax_level = "Species", n_taxa = 15, other_name = "Other", 
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    ) +
+  facet_wrap(vars(age_range), scales = "free") + # scales = "free" is IMPORTANT!
+  coord_flip() +
+  labs(x = NULL, y = NULL) +
+  ggtitle("Most abundant species - age"
+  ) 
+  #+ theme(axis.ticks.y = element_blank(), strip.text = element_text(face = "bold"))
+ 
+
+#factor(oral_antibiotic!="No" | antibiotic_injection !="No")
+
+```
+
+
+
+## Active_anticancer_treatment
+
+
+```{r fig.height=7, fig.width=10, warning=FALSE}
+# MicroViz separat per tipus mostra
+
+phylo %>%
+  comp_barplot(
+    tax_level = "Species", n_taxa = 15, other_name = "Other", 
+    taxon_renamer = function(x) stringr::str_remove(x, " [ae]t rel."),
+    palette = customPal,
+    merge_other = FALSE, bar_outline_colour = "#bcbcbc",
+    ) +
+  facet_wrap(vars(Active_anticancer_treatment), scales = "free") + # scales = "free" is IMPORTANT!
+  coord_flip() +
+  labs(x = NULL, y = NULL) +
+  ggtitle("Most abundant species"
+  ) 
+  #+ theme(axis.ticks.y = element_blank(), strip.text = element_text(face = "bold"))
+ 
+
+#factor(oral_antibiotic!="No" | antibiotic_injection !="No")
+
+
+
+
+```
+
+
+
+
+
+##########################
+# Beta-diversitat 
+##########################
+
+
+## CASE vs CONTROL
+
+```{r}
+# Hi ha altres beta-diversitats no composicionals que es poden provar (p.ex. Jaccard, Bray-Curtis. Tenc tots es codis necessaris.)
+# No filogenètic i composicional
+# Ens basarem en la distància de Aitchison
+# (Jo ho faig tot amb funcions pròpies, per un tema matemàtic Aitchison PCoA = clr abundance PCA. Ja t'ho explicaré millor en persona)
+
+clr_dist <- vegdist(clr_abund, method = "euclidean") 
+
+K_abund  <- Linear(clr_abund,cos.norm = F)
+#View(cosNorm(K_abund))
+```
+
+
+
+```{r fig.height=4, fig.width=5}
+### PCA sense colors
+#kPCA(K_abund,center=T,plot=1:2,title="clr-abundance PCA (Species)") 
+ 
+#Casos vs controls
+pca_sp <- kPCA(K_abund ,center=T, 
+               plot=1:2,title="clr-abundance PCA (Species)", 
+               y=factor(target ),colors= c( "lightblue4", "salmon4"),ellipse=0.68)
+pca_sp$plot
+
+jpeg(paste0("figures/a1_PCA_b_diversity_",phylo_type,".jpeg"),width=6,height=5,units="in",res=300)
+pca_sp$plot
+dev.off()
+
+
+```
+
+
+
+
+```{r}
+# plot amb cnt neg
+knitr::include_graphics(paste0("figures/a1_PCA_b_diversity_",phylo_type,".jpeg"))
+
+```
+
+## Antibiotics
+
+```{r fig.height=4, fig.width=5}
+ 
+#Antibiòtics
+pca_sp <- kPCA(K_abund ,center=T, 
+               plot=1:2,title="PCA (Species) with oral antibiotics", 
+               y= covariates$oral_antibiotic , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "#8F6898", "grey"), ellipse=0.68)
+pca_sp$plot
+```
+
+```{r fig.height=4, fig.width=5}
+ 
+#Antibiòtics
+pca_sp <- kPCA(K_abund ,center=T, 
+               plot=1:2,title="PCA (Species) with antibiotic injection", 
+               y= covariates$antibiotic_injection , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "#8F6898", "grey"), ellipse=0.68)
+pca_sp$plot
+```
+
+
+
+```{r fig.height=4, fig.width=5}
+pca_sp <- kPCA(K_abund ,center=T, 
+               plot=1:2,title="PCA (Species) with antibiotics", 
+               y=factor(covariates$oral_antibiotic!="No" | covariates$antibiotic_injection !="No"), colors= c("#E6B282","#A8A2BE"), ellipse=0.68)
+pca_sp$plot
+```
+
+
+
+```{r fig.height=4, fig.width=5}
+
+#Només sense antibiòtics
+no_antibiotic <- which(covariates$oral_antibiotic=="No" & covariates$antibiotic_injection =="No")
+pca_sp <- kPCA(K_abund[no_antibiotic,no_antibiotic] ,center=T, 
+               plot=1:2,title="PCA (Species) CASE vs CONTROLS without antibiotics", 
+               y=factor(target[no_antibiotic] ),colors= c( "coral2","steelblue2"),ellipse=0.68)
+pca_sp$plot
+```
+
+
+
+```{r fig.height=4, fig.width=5}
+#Només casos + antibiotics
+pca_sp <- kPCA(K_abund[target=="CASE",target=="CASE"] ,center=T, 
+               plot=1:2,title="PCA (Species) CASES with antibiotics", 
+               y=factor(covariates$oral_antibiotic!="No" | covariates$antibiotic_injection !="No")[target=="CASE"], colors= c("#E6B282","#A8A2BE"),ellipse=0.68)
+pca_sp$plot
+```
+
+
+
+```{r fig.height=4, fig.width=5}
+#Només controls + antibiotics
+pca_sp <- kPCA(K_abund[target=="CONTROL",target=="CONTROL"] ,center=T, 
+               plot=1:2,title="PCA (Species) CONTROLS with antibiotics", 
+               y=factor(covariates$oral_antibiotic!="No" | covariates$antibiotic_injection !="No")[target=="CONTROL"], colors= c("#E6B282","#A8A2BE"),ellipse=0.68)
+pca_sp$plot
+
+
+
+
+```
+
+
+
+## Primary_tumor_origin
+
+```{r fig.height=4, fig.width=5}
+ covariates_sel <- covariates[!is.na(covariates$Primary_tumor_origin),]
+table(covariates_sel$Primary_tumor_origin)
+
+seleccion <- rownames(covariates_sel)
+
+clr_abund_sel <- clr_abund[seleccion,]
+
+K_abund_sel  <- Linear(clr_abund_sel,cos.norm = F)
+
+
+
+
+
+#Antibiòtics
+pca_sp <- kPCA(K_abund ,center=T, 
+               plot=1:2,title="PCA (Species) Primary_tumor_origin", 
+               y= covariates$Primary_tumor_origin , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "grey20", "#8F6898"), ellipse=0.68)
+pca_sp$plot
+```
+
+```{r}
+
+sample <- sample_data(phylo)$Primary_tumor_origin
+sample <- gsub("NA", NA, sample)
+
+target4 <- factor(sample) ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+
+
+
+## Antibiotics
+
+```{r fig.height=4, fig.width=5}
+ 
+#Antibiòtics
+pca_sp <- kPCA(K_abund ,center=T, 
+               plot=1:2,title="PCA (Species) Antibiotics", 
+               y= factor(covariates$oral_antibiotic!="No" | covariates$antibiotic_injection !="No") , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "grey20", "#8F6898"), ellipse=0.68)
+pca_sp$plot
+```
+
+## sex
+
+```{r fig.height=4, fig.width=5}
+ 
+#Antibiòtics
+pca_sp <- kPCA(K_abund ,center=T, 
+               plot=1:2,title="PCA (Species) sex", 
+               y= covariates$sex , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "grey20", "#8F6898"), ellipse=0.68)
+pca_sp$plot
+```
+
+
+```{r}
+
+sample <- sample_data(phylo)$sex
+sample <- gsub("NA", NA, sample)
+
+target4 <- factor(sample) ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+
+
+
+## age
+
+
+```{r fig.height=4, fig.width=5}
+
+# treure els NA
+
+
+covariates_sel <- covariates[!is.na(covariates$age_range),]
+table(covariates_sel$age_range)
+
+covariates_sel$age_range <- as.factor(covariates_sel$age_range)
+
+seleccion <- rownames(covariates_sel)
+
+clr_abund_sel <- clr_abund[seleccion,]
+
+K_abund_sel  <- Linear(clr_abund_sel,cos.norm = F)
+
+table(covariates_sel$age_range )
+
+
+
+# PLOTS
+pca_sp <- kPCA(K_abund_sel ,center=T, 
+               plot=1:2,title="PCA (Species) age_range", 
+               y= covariates_sel$age_range , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "grey20", "#8F6898"), ellipse=0.68)
+pca_sp$plot
+```
+
+```{r}
+
+sample <- sample_data(phylo)$age_range
+sample <- gsub("NA", NA, sample)
+
+target4 <- factor(sample) ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+
+
+
+## Active_anticancer_treatment
+
+```{r fig.height=4, fig.width=5}
+ 
+#Antibiòtics
+pca_sp <- kPCA(K_abund ,center=T, 
+               plot=1:2,title="PCA (Species) Active_anticancer_treatment", 
+               y= covariates$Active_anticancer_treatment , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "grey20", "#8F6898"), ellipse=0.68)
+pca_sp$plot
+```
+
+```{r}
+
+sample <- sample_data(phylo)$Active_anticancer_treatment
+sample <- gsub("NA", NA, sample)
+
+target4 <- factor(sample) ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+## covid_therapy
+
+```{r fig.height=4, fig.width=5}
+
+# treure els NA
+seleccion
+
+covariates_sel <- covariates[!is.na(covariates$covid_therapy),]
+table(covariates_sel$covid_therapy)
+
+seleccion <- rownames(covariates_sel)
+
+clr_abund_sel <- clr_abund[seleccion,]
+
+K_abund_sel  <- Linear(clr_abund_sel,cos.norm = F)
+
+
+
+
+
+# PLOTS
+pca_sp <- kPCA(K_abund_sel ,center=T, 
+               plot=1:2,title="PCA (Species) covid_therapy", 
+               y= covariates_sel$covid_therapy , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "grey20", "#8F6898"), ellipse=0.68)
+pca_sp$plot
+```
+
+```{r}
+
+sample <- sample_data(phylo)$covid_therapy
+sample <- gsub("NA", NA, sample)
+
+target4 <- factor(sample) ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+## smoke
+
+```{r fig.height=4, fig.width=5}
+
+# treure els NA
+
+
+covariates_sel <- covariates[!is.na(covariates$smoke),]
+table(covariates_sel$smoke)
+
+seleccion <- rownames(covariates_sel)
+
+clr_abund_sel <- clr_abund[seleccion,]
+
+K_abund_sel  <- Linear(clr_abund_sel,cos.norm = F)
+
+
+
+
+
+# PLOTS
+pca_sp <- kPCA(K_abund_sel ,center=T, 
+               plot=1:2,title="PCA (Species) smoke", 
+               y= covariates_sel$smoke , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "grey20", "#8F6898"), ellipse=0.68)
+pca_sp$plot
+```
+
+
+```{r}
+
+sample <- sample_data(phylo)$smoke
+sample <- gsub("NA", NA, sample)
+
+target4 <- factor(sample) ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+
+
+## any_comorbidity_data
+
+```{r fig.height=4, fig.width=5}
+
+# treure els NA
+
+
+covariates_sel <- covariates[!is.na(covariates$any_comorbidity_data),]
+table(covariates_sel$any_comorbidity_data)
+
+seleccion <- rownames(covariates_sel)
+
+clr_abund_sel <- clr_abund[seleccion,]
+
+K_abund_sel  <- Linear(clr_abund_sel,cos.norm = F)
+
+
+
+
+
+# PLOTS
+pca_sp <- kPCA(K_abund_sel ,center=T, 
+               plot=1:2,title="PCA (Species) any_comorbidity_data", 
+               y= covariates_sel$any_comorbidity_data , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "grey20", "#8F6898"), ellipse=0.68)
+pca_sp$plot
+```
+
+
+```{r}
+
+sample <- sample_data(phylo)$any_comorbidity_data
+sample <- gsub("NA", NA, sample)
+
+target4 <- factor(sample) ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+
+## estadio_diag
+
+```{r fig.height=4, fig.width=5}
+
+# treure els NA
+
+
+covariates_sel <- covariates[!is.na(covariates$estadio_diag),]
+table(covariates_sel$estadio_diag)
+
+seleccion <- rownames(covariates_sel)
+
+clr_abund_sel <- clr_abund[seleccion,]
+
+K_abund_sel  <- Linear(clr_abund_sel,cos.norm = F)
+
+
+
+
+
+# PLOTS
+pca_sp <- kPCA(K_abund_sel ,center=T, 
+               plot=1:2,title="PCA (Species) estadio_diag", 
+               y= covariates_sel$estadio_diag , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "grey20", "#8F6898"), ellipse=0.68)
+pca_sp$plot
+```
+
+
+```{r}
+
+sample <- sample_data(phylo)$estadio_diag
+sample <- gsub("NA", NA, sample)
+
+target4 <- factor(sample) ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+
+
+
+## hospitalization
+
+```{r fig.height=4, fig.width=5}
+
+# treure els NA
+
+
+covariates_sel <- covariates[!is.na(covariates$hospitalization),]
+table(covariates_sel$hospitalization)
+
+seleccion <- rownames(covariates_sel)
+
+clr_abund_sel <- clr_abund[seleccion,]
+
+K_abund_sel  <- Linear(clr_abund_sel,cos.norm = F)
+
+
+
+
+
+# PLOTS
+pca_sp <- kPCA(K_abund_sel ,center=T, 
+               plot=1:2,title="PCA (Species) hospitalization", 
+               y= covariates_sel$hospitalization , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "grey20", "#8F6898"), ellipse=0.68)
+pca_sp$plot
+```
+
+```{r}
+
+sample <- sample_data(phylo)$hospitalization
+sample <- gsub("NA", NA, sample)
+
+target4 <- factor(sample) ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+
+
+## tumor_stage
+
+```{r fig.height=4, fig.width=5}
+
+# treure els NA
+
+
+covariates_sel <- covariates[!is.na(covariates$tumor_stage),]
+table(covariates_sel$tumor_stage)
+
+seleccion <- rownames(covariates_sel)
+
+clr_abund_sel <- clr_abund[seleccion,]
+
+K_abund_sel  <- Linear(clr_abund_sel,cos.norm = F)
+
+
+
+
+
+# PLOTS
+pca_sp <- kPCA(K_abund_sel ,center=T, 
+               plot=1:2,title="PCA (Species) tumor_stage", 
+               y= covariates_sel$tumor_stage , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "grey20", "#8F6898"), ellipse=0.68)
+pca_sp$plot
+```
+
+```{r}
+
+sample <- sample_data(phylo)$tumor_stage
+sample <- gsub("NA", NA, sample)
+
+target4 <- factor(sample) ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+
+## outcome
+
+```{r fig.height=4, fig.width=5}
+
+# treure els NA
+
+
+covariates_sel <- covariates[!is.na(covariates$outcome),]
+table(covariates_sel$outcome)
+
+seleccion <- rownames(covariates_sel)
+
+clr_abund_sel <- clr_abund[seleccion,]
+
+K_abund_sel  <- Linear(clr_abund_sel,cos.norm = F)
+
+
+
+
+
+# PLOTS
+pca_sp <- kPCA(K_abund_sel ,center=T, 
+               plot=1:2,title="PCA (Species) outcome", 
+               y= covariates_sel$outcome , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "grey20", "#8F6898"), ellipse=0.68)
+pca_sp$plot
+```
+
+
+```{r}
+
+sample <- sample_data(phylo)$outcome
+sample <- gsub("NA", NA, sample)
+
+target4 <- factor(sample) ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+
+## outcome_specify
+
+```{r fig.height=4, fig.width=6}
+
+# treure els NA
+
+
+covariates_sel <- covariates[!is.na(covariates$outcome_specify),]
+table(covariates_sel$outcome_specify)
+
+seleccion <- rownames(covariates_sel)
+
+clr_abund_sel <- clr_abund[seleccion,]
+
+K_abund_sel  <- Linear(clr_abund_sel,cos.norm = F)
+
+
+
+
+
+# PLOTS
+pca_sp <- kPCA(K_abund_sel ,center=T, 
+               plot=1:2,title="PCA (Species) outcome_specify", 
+               y= covariates_sel$outcome_specify , colors= c( "#E6B282","#A8A2BE","#7d7c99",  "grey20", "#8F6898"), ellipse=0.68)
+pca_sp$plot
+```
+
+
+
+```{r}
+
+sample <- sample_data(phylo)$outcome_specify
+sample <- gsub("NA", NA, sample)
+
+target4 <- factor(sample) ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+
+
+######################################### philo tree
+
+```{r}
+# # Filogenètic i composicional
+# tree_bin <- multi2di(tree_filt) # en aquest pas mos carregam es nom des nodes
+# tree_bin<-collapse.singles(tree_bin,root.edge=TRUE)
+# tree_filt$node.label
+# tree_bin$node.label <- paste("node", seq(1:(ncol(zeros_abund)-1)), sep = "")
+# PhILR <- philr(as.matrix(zeros_abund),tree_bin)
+# dim(PhILR)  
+# 
+# # Distància philr com a una distància euclidiana sobre aquesta transformació
+# philr_dist <- vegdist(PhILR, method = "euclidean") 
+# 
+# 
+# # Surprise! És igual que un clr. 
+# kPCA(Linear(PhILR),center=T,plot=1:2,title="COVID phILR PCA (Species) with diagnosis", 
+#      y=factor(target),colors= c("steelblue2", "coral2"),pos_leg="right",ellipse = 0.68)
+# La major gràcia de PhILR són trobar es "balances" en un model (més info abaix)
+
+```
+
+###################################################################
+
+
+
+
+
+##########################
+#  PERMANOVA 
+##########################
+
+
+
+## CASE vs CONTROLS
+
+```{r}
+# Test estadístic per veure si hi ha diferències d'abundància entre els grups (p.ex. cas i control)
+# Més concretament, en compara es centroides (similar a ses "medianes", que podem vore as PCA)
+# No abusar! Fer comparacions múltiples en principi implica baixar es pvalor (p.ex. Bonferroni)
+
+adonis2(clr_dist ~ target ,p.adjust.m = "fdr",permutations=9999) # si vols usar una altra distancia, usa vegdist per calcular-la
+
+```
+
+
+
+```{r}
+
+# Comparacions post-hoc (quan tens més de 2 grups). De moment no és rellevant
+pairwise.perm.manova(clr_dist, target,nperm=9999, p.method = "fdr")
+```
+
+
+
+```{r}
+# Una altra cosa que podem mirar es sa dispersió des grups (variància respecte des centroides)
+clr_disper <- betadisper(clr_dist, group = target)
+TukeyHSD( clr_disper) ## anova + CI
+permutest( clr_disper) ## test de permutacions
+```
+
+
+
+
+## CASE vs CONTROLS without antibiotics
+
+
+```{r}
+
+#no_antibiotic <- which(covariates$oral_antibiotic=="No" & covariates$antibiotic_injection =="No")
+adonis2(vegdist(clr_abund[no_antibiotic,], method = "euclidean") ~ factor(target[no_antibiotic] )  ,p.adjust.m = "fdr",permutations=9999) #  
+
+
+```
+
+
+
+## 
+
+```{r}
+# Test estadístic per veure si hi ha diferències d'abundància entre els grups (p.ex. cas i control)
+#  
+# AitDist  <- RBF(clr_abund,g=NULL)
+# 
+# # Eliminar controls neg
+# AitDist_filtered <- AitDist[-c(1:5), -c(1:5)]
+# target_filt2 <- target4 [-(1:5)]
+# 
+# # case control
+# adonis2(as.dist(AitDist_filtered) ~ target_filt2 , p.adjust.m = "fdr",permutations=9999)
+```
+## with antibiotics
+
+
+### oral_antibiotics
+
+```{r}
+
+sample <- sample_data(phylo)$oral_antibiotic
+sample <- gsub("NA", NA, sample)
+
+target4 <- factor(sample) ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+### antibiotic_injection
+
+```{r}
+
+sample <- sample_data(phylo)$antibiotic_injection
+sample <- gsub("NA", NA, sample)
+
+target4 <- factor(sample) ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+
+### antibiotics all (FALSE vs TRUE)
+
+```{r}
+
+sample <- sample_data(phylo)$oral_antibiotic
+sample <- gsub("NA", NA, sample)
+
+
+target4 <- factor(covariates$oral_antibiotic!="No" | covariates$antibiotic_injection !="No") ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+
+### CONTROL [antibiotics]
+
+```{r}
+
+target4 <- factor(covariates$oral_antibiotic!="No" | covariates$antibiotic_injection !="No")[target=="CONTROL"] ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+```
+
+
+### CASE [antibiotics]
+
+```{r}
+
+target4 <- factor(covariates$oral_antibiotic!="No" | covariates$antibiotic_injection !="No")[target=="CASE"] ###info de si cas o control 
+#adonis2(clr_dist ~ target4 ,p.adjust.m = "fdr",permutations=9999) 
+pairwise.perm.manova(clr_dist, target4,nperm=9999, p.method = "fdr")
+
+
+
+```
+
+
+
+
+# Estudi: Escherichia_coli_D / Enterococcus_B_feacium 
+
+```{r}
+
+# Esterichia -> F_1118, F_1074, F_275, F_1373, F_1175, F_586
+# Enteroccocus -> F_282, F_1060, F_16, F_32
+
+mostres_interes_esch <- c("F_1118", "F_1074", "F_275", "F_1373", "F_1175", "F_586", "F_1221", "F_1174", "F_223")
+
+mostres_interes_entero <- c("F_282", "F_1060", "F_16", "F_32" )
+mostres_interes_entero_extra <- c("F_282", "F_1060", "F_16", "F_32" , "F_32", "F_1182", "F_1249", "F_1057", "F_1070") 
+
+
+
+phylo_select <- prune_samples((sample_names(phylo) %in% mostres_interes_esch), phylo)
+phylo_select <- prune_samples((sample_names(phylo) %in% mostres_interes_entero_extra), phylo)
+phylo_select <- prune_samples((sample_names(phylo) %in% mostres_interes_tot), phylo)
+
+table(covariates_sel$stage_at_dx)
+
+samples_all <-sample_data(phylo)
+```
+
+```{r}
+
+# Mirada a ses covariables
+covariates_sel <- sample_data(phylo_select)
+
+covariates_sel
+
+
+covariates_sel$Fecha_dx_COVID <- as.Date(covariates_sel$Fecha_dx_COVID)
+covariates_sel$Fecha_muestra <- as.Date(covariates_sel$Fecha_muestra)
+to_factor <-  which(sapply(covariates_sel,class)=="character")
+covariates_sel[,to_factor] <- lapply(covariates_sel[,to_factor],as.factor)
+summary(covariates_sel)
+
+
+
+
+```
+
+
+
+

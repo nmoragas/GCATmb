@@ -1,0 +1,1879 @@
+---
+title: "1_clusters"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+R studi -> ondemand
+
+*OBJECTIUS*
+
+- A Taula 2 comparativa variables segons cluster - per determinar que es healthy i que no
+- B Forest plot visualizing independent risk factors associated with an unhealthy microbiome cluster 
+- C Quines funcions mcicrobianes segons cluster s'associen amb les variables asociades a cadascun dels estils de vida
+
+
+
+```{r include=FALSE}
+
+
+library(vegan)
+library(cluster)
+library(factoextra)
+library(scales)
+library(tibble)
+library(phyloseq)
+
+```
+
+
+
+```{r}
+
+
+ setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/6_clusters")
+
+# colours
+
+colour <- c("#a39dbf","#D9AD29FF","salmon3"  )
+
+
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+colour <- c( "lightgrey", "#a39dbf") 
+
+
+
+colors <- c(  "#a39dbf", "#D9AD29FF","salmon3" ,"lightgrey", "darkseagreen", "#E37E00FF" )
+
+```
+
+
+
+*################################*
+# 0 Càrrega de les dades  
+*################################*
+
+```{r}
+
+# METADATA
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC_net.rds")
+
+data_sample <- data.frame(sample_data(phylo))
+
+cluster_sample <- readRDS("data_sample_cluster.rds")
+
+# DADES MICROBIOMA TRANSFORMADES
+
+# dades clr transformades
+clr_species<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/clr_species_BEC.rds")
+
+
+
+```
+
+
+## 0 Healthy score 
+
+
+Veure 0/hydra/ubs/shared/projects/microbiome/GCATmb/5_healthy_mb/
+	
+```{r}
+
+
+heatlhy_score <- readRDS("../5_healthy_mb/heatlhy_score.rds")
+
+
+
+cluster_sample
+
+table(identical(rownames(cluster_sample), rownames(heatlhy_score)))
+
+
+cluster_sample$unheatlhy_score <- heatlhy_score$unheatlhy_score
+```
+
+## 0 GMHI score 
+
+
+
+```{r}
+
+
+GMHI_score <- readRDS( "GMHI_score_inGCAT.rds")
+
+
+table(identical(rownames(cluster_sample), rownames(GMHI_score)))
+
+
+cluster_sample$GMHI_score <- GMHI_score$GMHI
+
+
+```
+
+*################################*
+# A Determinacio perfil sa /unhealthy - Taula 2 
+*################################*
+
+SCORIFICACIÓ: 
+
+1 -Tornar a calcular el "healthy score" + GMHI
+2 - Aplicar sobre els clusters
+
+
+comparativa variables segons cluster - per determinar que es healthy i que no
+
+Crear una taula que compari variables (edat, sexe, etc.) entre 3 clústers (Cluster 1, Cluster 2, Cluster 3) dins de la mateixa base de dades.
+
+Objectiu: veure si algun dels clusters esta mes relacionat amb healthy / unhealthy
+
+Comparison of lifestyle, socioeconomic factors, and medication use between individuals assigned to different microbiome clusters.
+
+
+## taula 2 comparativa variables - clusters
+
+
+	
+```{r}
+
+
+
+# Paquets necessaris
+library(dplyr)
+library(gtsummary)
+library(gt)
+
+# Afegir
+
+data_sample_sel <- cluster_sample[,c("Sex", "Age","Cluster_aju","bmi","Studies",    "Exposome_urbanization",  "Ethnicity","Cardiobascular_disease_rv24" , "Digestive_disease_rv24" , "Diabetes_rv24" , "Autoimmune_diseases_rv24" ,"Respiratory_diseases_rv24",  "cancer_rv24","HTA_rv24","Hypercholesterolemia_rv24","bmi",  "phyA_mets_week_rv",  "Sedentarisme_laborable_tiempo_fw" , "diet_score_weighted", "Alcohol_consumption" , "smoking_habit_rv", "Breast_disease_rv24",  "antibiotics" , "last_week_prebiotic", "last_week_probiotic", "med_category","unheatlhy_score", "GMHI_score")]
+
+
+
+
+data_sample_sel <- data_sample_sel %>%
+  mutate(
+    bmi = as.factor(bmi),
+    Alcohol_consumption = as.factor(Alcohol_consumption),
+    Autoimmune_diseases_rv24 = as.factor(Autoimmune_diseases_rv24),
+    Respiratory_diseases_rv24 = as.factor(Respiratory_diseases_rv24),
+    cancer_rv24 = as.factor(cancer_rv24),
+    Breast_disease_rv24 = as.factor(Breast_disease_rv24),
+    smoking_habit_rv = as.factor(smoking_habit_rv)  # opcional si cal revisar valors
+  )
+
+data_sample_sel <- data_sample_sel %>%
+  mutate(
+    Age = as.numeric(Age),
+    Sedentarisme_laborable_tiempo_fw = as.numeric(Sedentarisme_laborable_tiempo_fw),
+    diet_score_weighted = as.numeric(diet_score_weighted),
+    phyA_mets_week_rv = as.numeric(phyA_mets_week_rv)
+  )
+
+sapply(data_sample_sel[, c("Age", "Sedentarisme_laborable_tiempo_fw", "diet_score_weighted", "phyA_mets_week_rv")], class)
+
+
+# gtsummary::tbl_summary() i add_p() aplica automàticament el test estadístic adequat per a cada variabl
+# Crear taula resum
+
+library(cardx)
+taula <- data_sample_sel %>%
+  tbl_summary(
+    by = Cluster_aju,
+    statistic = list(
+      all_continuous() ~ "{mean} ± {sd}",
+      all_categorical() ~ "{n} ({p}%)"
+    ),
+    missing = "no"
+  ) %>%
+  add_p(test = list(
+    all_continuous() ~ "kruskal.test",
+    all_categorical() ~ "chisq.test"
+  )) %>%
+  modify_spanning_header(
+    c("stat_1", "stat_2", "stat_3", "p.value") ~ "**Comparació entre clústers**"
+  ) %>%
+  bold_labels()
+
+
+taula
+```
+
+```{r}
+# guardar taula:
+#install.packages("writexl")  # Només cal fer-ho un cop
+df_export <- as_tibble(taula)
+writexl::write_xlsx(df_export, "figures/2_taula_cluster_variables_selecció.xlsx")
+
+
+
+```
+
+## Plot unhealthy_score - unheatlhy_score
+
+```{r}
+library(ggpubr)
+summary(data_sample_sel$unheatlhy_score)
+
+
+compare_means(unheatlhy_score ~ group,  data.frame(unheatlhy_score= data_sample_sel$unheatlhy_score,group=data_sample_sel$Cluster_aju ))
+my_comparisons <- list(  c("1", "2"), c("1", "3"), c("2", "3") )
+data_sample_sel$Cluster_aju <- factor(data_sample_sel$Cluster_aju, levels = c("1", "2", "3"))
+
+jpeg(paste0("figures/unheatlhy_score.jpeg"),width=4,height=4,units="in",res=400)
+ggboxplot(data_sample_sel, x = "Cluster_aju", y = "unheatlhy_score",
+          color = "Cluster_aju", palette =  c("#a39dbf","#D9AD29FF","salmon3"  ),
+          title = "unheatlhy_score - Cluster")+
+   labs(x = "Cluster", y = "Unheatlhy score") +
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+ stat_compare_means(label.y = 24)   +
+  #scale_x_discrete(labels = c("asymptomatic/mild disease" = "asymptomatic/mild", "moderate_disease" = "moderate", "severe_disease" = "severe")) +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5)) 
+dev.off()
+
+```
+
+```{r}
+library(ggpubr)
+summary(data_sample_sel$GMHI_score)
+
+
+compare_means(GMHI_score ~ group,  data.frame(GMHI_score= data_sample_sel$GMHI_score,group=data_sample_sel$Cluster_aju ))
+my_comparisons <- list(  c("1", "2"), c("1", "3"), c("2", "3") )
+data_sample_sel$Cluster_aju <- factor(data_sample_sel$Cluster_aju, levels = c("1", "2", "3"))
+
+jpeg(paste0("figures/GMHI_cluster.jpeg"),width=4,height=4,units="in",res=400)
+ggboxplot(data_sample_sel, x = "Cluster_aju", y = "GMHI_score",
+          color = "Cluster_aju", palette =  c("#a39dbf","#D9AD29FF","salmon3"  ),
+          title = "GMHI_score - Cluster")+
+   labs(x = "Cluster", y = "Gut Microbiome Health Index (GMHI_score)") +
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+ stat_compare_means(label.y = 5)   +
+  #scale_x_discrete(labels = c("asymptomatic/mild disease" = "asymptomatic/mild", "moderate_disease" = "moderate", "severe_disease" = "severe")) +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5)) 
+dev.off()
+
+```
+
+
+
+################################
+# B Forest plot varibles - clusters
+################################
+
+visualizing independent risk factors associated with an unhealthy microbiome cluster 
+
+
+```{r}
+
+```
+
+
+################################
+# C Quines funcions mcicrobianes segons cluster s'associen amb les variables asociades a cadascun dels estils de vida
+################################
+
+
+
+
+
+
+################################################################################# borrar
+############## a un altre script:
+
+# 5 feature importance - PROBES
+
+
+## selecció variables:
+
+
+```{r}
+covariates3 <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/covariates3.rds")
+
+
+data_sample <- readRDS("data_sample_cluster.rds") 
+covariates3
+colnames(covariates3)
+
+covariates3$ID <- rownames(covariates3)
+
+data_sample_sel <- data_sample[,c(1,159:161)]
+
+table(covariates3$ID %in% data_sample_sel$ID)
+
+covariates <- merge(covariates3, data_sample_sel, by = "ID")
+
+covariates
+
+rownames(covariates) <- covariates$ID
+
+colnames(covariates)
+
+# eliminar:
+# "ID"    1 
+#  "Mediterranean_diet_rv"     8
+# [29] "predimed_score_fec" 
+# "alcohol_epic_habit_bl" 10 
+
+
+covariates <- covariates[, -c(1, 8, 10, 29)]
+
+
+
+saveRDS(covariates, "covariates_decission_tree.rds")
+```
+
+
+
+
+## a correlation - Taula 2
+
+
+
+Test de Chi-quadrat / Fisher → si les X són categòriques
+
+ANOVA / Kruskal-Wallis → si les X són numèriques
+
+Models de classificació com arbres (rpart) o random forest
+
+
+
+```{r}
+covariates <- readRDS("covariates_decission_tree.rds")
+
+# generació llistat buit:
+
+
+var_data <- covariates$Age
+cluster_data <- as.factor(covariates$Cluster_aju )
+    
+    
+ test_result <- kruskal.test(var_data ~ cluster_data)
+test_result$p.value
+
+
+
+
+# Visualitzar els resultats
+summary(anova_result)
+
+
+# comprovació normalitat dades numeriques
+
+hist(covariates$phyA_mets_week_rv, main = "Histogram of age", xlab = "age")
+
+qqnorm(covariates$phyA_mets_week_rv)
+qqline(covariates$phyA_mets_week_rv, col = "red")
+
+shapiro.test(covariates$phyA_mets_week_rv) # pvalor <0.05 no normals a utilitzar kruskal
+
+```
+
+
+```{r}
+#######################3
+
+covariates$Cluster_aju
+
+#analyze_cluster_association <- function(df, cluster_var = "Cluster_aju") {
+
+
+
+df<- covariates
+cluster_var <- "Cluster_aju"
+
+results <- data.frame(variable = character(),
+                        test = character(),
+                        p_value = numeric(),
+                        stringsAsFactors = FALSE)
+  
+  for (var in names(df)) {
+    if (var == cluster_var) next  # saltar la variable cluster
+    
+    var_data <- df[[var]]
+    cluster_data <- as.factor(df[[cluster_var]])
+    
+    if (is.numeric(var_data)) {
+      # Test no paramètric per a variables numèriques
+      test_result <- kruskal.test(var_data ~ cluster_data)
+      results <- rbind(results, data.frame(variable = var, test = "Kruskal-Wallis", p_value = test_result$p.value))
+      
+    } else if (is.factor(var_data) || is.character(var_data)) {
+      tbl <- table(cluster_data, var_data)
+      if (any(tbl < 5)) {
+        test_result <- fisher.test(tbl, workspace = 1e+08)
+        method <- "Fisher"
+      } else {
+        test_result <- chisq.test(tbl)
+        method <- "Chi-squared"
+      }
+      results <- rbind(results, data.frame(variable = var, test = method, p_value = test_result$p.value))
+    }
+  }
+  
+  # Ordenar pel p-value
+  results <- results[order(results$p_value), ]
+
+#}
+
+results$sig <- NA
+
+results$sig <- ifelse(results$p_value < 0.05, "TRUE", "FALSE")
+
+
+results
+
+library(openxlsx)
+write.xlsx(results, "figures/4_cluster_correlation_variables_test.xlsx")
+```
+
+
+
+```{r}
+# plotejar
+
+variables_sig <- results[results$sig == "TRUE",]
+variables_sig <- variables_sig$variable
+variables_sig <- c(variables_sig, "Cluster_aju")
+
+
+covariates_sig <- covariates[,colnames(covariates) %in% variables_sig ]
+```
+
+
+### antibiotics
+
+
+```{r}
+covariates_sig$antibiotic
+
+
+
+
+
+# taula percentatges:
+table(covariates_sig$antibiotic, covariates_sig$Cluster_aju)
+  #               1   2   3
+  # Yes  79  32  26
+  # No  317 244 329
+
+# Taula de freqüències creuada
+tab <- table( covariates_sig$Cluster_aju , covariates_sig$antibiotic)
+
+# Proporcions per columnes (és a dir, dins de cada clúster)
+prop_tab <- prop.table(tab, margin = 1)
+
+# Mostrar les proporcions com a percentatge (opcional)
+round(prop_tab * 100, 1)
+
+tab_long <- reshape2::melt(prop_tab)
+colnames(tab_long) <- c("Group", "antibiotic", "Percentage")
+tab_long
+
+p_value <- chisq.test(table(covariates_sig$antibiotic, covariates_sig$Cluster_aju))$p.value
+p_value #   1.510258e-06
+
+
+
+jpeg(paste0("figures/4_barplot_cluster_antibiotic.jpeg"),width=5,height=5,units="in",res=300)
+ggplot(tab_long, aes(x = Group, y = Percentage, fill = antibiotic)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_manual(values = colors) +  # Personalitza els colors
+  theme_classic() +
+  theme(
+    legend.position = "bottom",  # Posició de la llegenda
+    axis.text.x = element_text(size = 15),  # Mida de la lletra de l'eix X
+    axis.text.y = element_text(size = 15),  # Mida de la lletra de l'eix Y
+    axis.title = element_text(size = 15), 
+    plot.title = element_text(size = 20),# Mida de la lletra dels títols dels eixos
+    legend.title = element_blank()  # Elimina el títol de la llegenda
+  ) +
+   ggtitle("antibiotic") +
+  ylab("Percentage (%)") +
+  xlab(NULL) +
+      annotate("text", x = 1.5, y = max(tab_long$Percentage) + 0.1 , 
+               label = paste("p-value", p_value), size = 5)
+
+
+dev.off()
+
+```
+### HTA
+
+```{r}
+# Defineix la variable que vols estudiar
+var <- "HTA_rv"  # <- Canvia-ho per qualsevol altra variable com "smoking", "HTA_rv", etc.
+
+# Taula de freqüències creuada
+tab <- table(covariates_sig[[ "Cluster_aju" ]], covariates_sig[[ var ]])
+
+# Proporcions per fila (dins de cada clúster)
+prop_tab <- prop.table(tab, margin = 1)
+
+# Convertir a format llarg
+tab_long <- reshape2::melt(prop_tab)
+colnames(tab_long) <- c("Group", "Variable", "Percentage")
+
+# Calcular el p-value del test de Chi-quadrat
+p_value <- chisq.test(table(covariates_sig[[var]], covariates_sig$Cluster_aju))$p.value
+
+# Crear plot
+jpeg(paste0("figures/4_barplot_cluster_", var, ".jpeg"), width = 5, height = 5, units = "in", res = 300)
+
+ggplot(tab_long, aes(x = Group, y = Percentage, fill = Variable)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_manual(values = colors) +
+  theme_classic() +
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(size = 15),
+    axis.text.y = element_text(size = 15),
+    axis.title = element_text(size = 15),
+    plot.title = element_text(size = 20),
+    legend.title = element_blank()
+  ) +
+  ggtitle(var) +
+  ylab("Percentage (%)") +
+  xlab(NULL) +
+  annotate("text", x = 1.5, y = max(tab_long$Percentage) + 0.1,
+           label = paste("p-value", signif(p_value, 3)), size = 5)
+
+dev.off()
+
+```
+
+### smoking_habit_rv
+
+```{r}
+# Defineix la variable que vols estudiar
+var <- "smoking_habit_rv"  # <- Canvia-ho per qualsevol altra variable com "smoking", "HTA_rv", etc.
+
+# Taula de freqüències creuada
+tab <- table(covariates_sig[[ "Cluster_aju" ]], covariates_sig[[ var ]])
+
+# Proporcions per fila (dins de cada clúster)
+prop_tab <- prop.table(tab, margin = 1)
+
+# Convertir a format llarg
+tab_long <- reshape2::melt(prop_tab)
+colnames(tab_long) <- c("Group", "Variable", "Percentage")
+
+# Calcular el p-value del test de Chi-quadrat
+p_value <- chisq.test(table(covariates_sig[[var]], covariates_sig$Cluster_aju))$p.value
+
+# Crear plot
+jpeg(paste0("figures/4_barplot_cluster_", var, ".jpeg"), width = 5, height = 5, units = "in", res = 300)
+
+ggplot(tab_long, aes(x = Group, y = Percentage, fill = Variable)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_manual(values = colors) +
+  theme_classic() +
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(size = 15),
+    axis.text.y = element_text(size = 15),
+    axis.title = element_text(size = 15),
+    plot.title = element_text(size = 20),
+    legend.title = element_blank()
+  ) +
+  ggtitle(var) +
+  ylab("Percentage (%)") +
+  xlab(NULL) +
+  annotate("text", x = 1.5, y = max(tab_long$Percentage) + 0.1,
+           label = paste("p-value", signif(p_value, 3)), size = 5)
+
+dev.off()
+
+```
+### adenoma_polyp_rv
+
+```{r}
+# Defineix la variable que vols estudiar
+var <- "adenoma_polyp_rv"  # <- Canvia-ho per qualsevol altra variable com "smoking", "HTA_rv", etc.
+
+# Taula de freqüències creuada
+tab <- table(covariates_sig[[ "Cluster_aju" ]], covariates_sig[[ var ]])
+
+# Proporcions per fila (dins de cada clúster)
+prop_tab <- prop.table(tab, margin = 1)
+
+# Convertir a format llarg
+tab_long <- reshape2::melt(prop_tab)
+colnames(tab_long) <- c("Group", "Variable", "Percentage")
+
+# Calcular el p-value del test de Chi-quadrat
+p_value <- chisq.test(table(covariates_sig[[var]], covariates_sig$Cluster_aju))$p.value
+
+# Crear plot
+jpeg(paste0("figures/4_barplot_cluster_", var, ".jpeg"), width = 5, height = 5, units = "in", res = 300)
+
+ggplot(tab_long, aes(x = Group, y = Percentage, fill = Variable)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_manual(values = colors) +
+  theme_classic() +
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(size = 15),
+    axis.text.y = element_text(size = 15),
+    axis.title = element_text(size = 15),
+    plot.title = element_text(size = 20),
+    legend.title = element_blank()
+  ) +
+  ggtitle(var) +
+  ylab("Percentage (%)") +
+  xlab(NULL) +
+  annotate("text", x = 1.5, y = max(tab_long$Percentage) + 0.1,
+           label = paste("p-value", signif(p_value, 3)), size = 5)
+
+dev.off()
+
+```
+
+
+
+
+
+
+
+### Med_bl
+
+```{r}
+# Defineix la variable que vols estudiar
+var <- "Med_bl"  # <- Canvia-ho per qualsevol altra variable com "smoking", "HTA_rv", etc.
+
+# Taula de freqüències creuada
+tab <- table(covariates_sig[[ "Cluster_aju" ]], covariates_sig[[ var ]])
+
+# Proporcions per fila (dins de cada clúster)
+prop_tab <- prop.table(tab, margin = 1)
+
+# Convertir a format llarg
+tab_long <- reshape2::melt(prop_tab)
+colnames(tab_long) <- c("Group", "Variable", "Percentage")
+
+# Calcular el p-value del test de Chi-quadrat
+p_value <- chisq.test(table(covariates_sig[[var]], covariates_sig$Cluster_aju))$p.value
+
+# Crear plot
+jpeg(paste0("figures/4_barplot_cluster_", var, ".jpeg"), width = 5, height = 5, units = "in", res = 300)
+
+ggplot(tab_long, aes(x = Group, y = Percentage, fill = Variable)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_manual(values = colors) +
+  theme_classic() +
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(size = 15),
+    axis.text.y = element_text(size = 15),
+    axis.title = element_text(size = 15),
+    plot.title = element_text(size = 20),
+    legend.title = element_blank()
+  ) +
+  ggtitle(var) +
+  ylab("Percentage (%)") +
+  xlab(NULL) +
+  annotate("text", x = 1.5, y = max(tab_long$Percentage) + 0.1,
+           label = paste("p-value", signif(p_value, 3)), size = 5)
+
+dev.off()
+
+```
+
+
+
+
+
+
+
+
+### phyA_mets_week_rv
+
+```{r}
+
+group_var <- "Cluster_aju"    # Variable categòrica
+numeric_var <- "phyA_mets_week_rv"          # Variable numèrica
+
+
+# Calcular el nombre de casos per grup
+counts <- table(covariates_sig[[group_var]])
+
+# Percentatges
+percentages <- prop.table(counts) * 100
+
+# Mitjana i desviació estàndard
+mean_sd <- tapply(covariates_sig[[numeric_var]], covariates_sig[[group_var]], 
+                  function(x) c(mean = mean(x, na.rm = TRUE), sd = sd(x, na.rm = TRUE)))
+
+# Mostra
+list(
+  counts = counts,
+  percentages = percentages,
+  mean_sd = mean_sd
+)
+
+
+p_value_kw <- kruskal.test(formula(paste(numeric_var, "~", group_var)), data = covariates_sig)$p.value
+p_value_kw #
+
+
+jpeg(paste0("figures/4_barplot_cluster_", numeric_var, ".jpeg"), width = 5, height = 5, units = "in", res = 300)
+
+ggplot(covariates_sig, aes_string(x = numeric_var, fill = group_var)) + 
+  geom_density(alpha = 0.6) +
+  ggtitle(numeric_var) + 
+  scale_fill_manual(values = colors) +
+  theme_classic() +
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(size = 15),
+    axis.text.y = element_text(size = 15),
+    axis.title = element_text(size = 15),
+    plot.title = element_text(size = 20),
+    legend.title = element_blank()
+  ) +
+  ylab("Density") +
+  xlab(NULL) +
+  annotate("text", x = 80, y = 0.015, 
+           label = paste("p-value =", signif(p_value_kw, 4)), 
+           size = 5)
+
+dev.off()
+
+```
+
+
+
+
+### heatlhy_var
+
+```{r}
+
+########### pendent modificar, afegir o no?
+
+heatlhy_score <- readRDS( "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/5_healthy_mb/heatlhy_score.rds")
+
+heatlhy_score <- data_frame(ID = rownames(heatlhy_score),
+                            heatlhy_var = heatlhy_score$heatlhy_var)
+
+
+
+identical(rownames(data_sample), heatlhy_score$ID)
+
+data_sample$heatlhy_var <- heatlhy_score$heatlhy_var
+
+
+```
+
+
+
+
+```{r}
+# Defineix la variable que vols estudiar
+var <- "heatlhy_var"  # <- Canvia-ho per qualsevol altra variable com "smoking", "HTA_rv", etc.
+
+# Taula de freqüències creuada
+tab <- table(covariates_sig[[ "Cluster_aju" ]], covariates_sig[[ var ]])
+
+# Proporcions per fila (dins de cada clúster)
+prop_tab <- prop.table(tab, margin = 1)
+
+# Convertir a format llarg
+tab_long <- reshape2::melt(prop_tab)
+colnames(tab_long) <- c("Group", "Variable", "Percentage")
+
+# Calcular el p-value del test de Chi-quadrat
+p_value <- chisq.test(table(covariates_sig[[var]], covariates_sig$Cluster_aju))$p.value
+
+# Crear plot
+jpeg(paste0("figures/4_barplot_cluster_", var, ".jpeg"), width = 5, height = 5, units = "in", res = 300)
+
+ggplot(tab_long, aes(x = Group, y = Percentage, fill = Variable)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_manual(values = colors) +
+  theme_classic() +
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(size = 15),
+    axis.text.y = element_text(size = 15),
+    axis.title = element_text(size = 15),
+    plot.title = element_text(size = 20),
+    legend.title = element_blank()
+  ) +
+  ggtitle(var) +
+  ylab("Percentage (%)") +
+  xlab(NULL) +
+  annotate("text", x = 1.5, y = max(tab_long$Percentage) + 0.1,
+           label = paste("p-value", signif(p_value, 3)), size = 5)
+
+dev.off()
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+### Asma_rv
+
+```{r}
+# Defineix la variable que vols estudiar
+var <- "Asma_rv"  # <- Canvia-ho per qualsevol altra variable com "smoking", "HTA_rv", etc.
+
+# Taula de freqüències creuada
+tab <- table(covariates_sig[[ "Cluster_aju" ]], covariates_sig[[ var ]])
+
+# Proporcions per fila (dins de cada clúster)
+prop_tab <- prop.table(tab, margin = 1)
+
+# Convertir a format llarg
+tab_long <- reshape2::melt(prop_tab)
+colnames(tab_long) <- c("Group", "Variable", "Percentage")
+
+# Calcular el p-value del test de Chi-quadrat
+p_value <- chisq.test(table(covariates_sig[[var]], covariates_sig$Cluster_aju))$p.value
+
+# Crear plot
+jpeg(paste0("figures/4_barplot_cluster_", var, ".jpeg"), width = 5, height = 5, units = "in", res = 300)
+
+ggplot(tab_long, aes(x = Group, y = Percentage, fill = Variable)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_manual(values = colors) +
+  theme_classic() +
+  theme(
+    legend.position = "bottom",
+    axis.text.x = element_text(size = 15),
+    axis.text.y = element_text(size = 15),
+    axis.title = element_text(size = 15),
+    plot.title = element_text(size = 20),
+    legend.title = element_blank()
+  ) +
+  ggtitle(var) +
+  ylab("Percentage (%)") +
+  xlab(NULL) +
+  annotate("text", x = 1.5, y = max(tab_long$Percentage) + 0.1,
+           label = paste("p-value", signif(p_value, 3)), size = 5)
+
+dev.off()
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+### BMI
+```{r}
+# boxplot - BMI
+covariates_sig$BMI <- as.character(covariates_sig$BMI)
+table(covariates_sig$BMI)
+covariates_sig$BMI[covariates_sig$BMI == "1"] <- "Underweight"
+covariates_sig$BMI[covariates_sig$BMI == "2"] <- "Normal"
+covariates_sig$BMI[covariates_sig$BMI == "3"] <- "Overweight"
+covariates_sig$BMI[covariates_sig$BMI == "4"] <- "Obesity"
+
+
+
+covariates_sig
+
+
+
+# taula percentatges:
+table(covariates_sig$BMI, covariates_sig$Cluster_aju)
+  #               1   2   3
+  # Normal      156 117 168
+  # Obesity     114  84  69
+  # Overweight  238 141 204
+  # Underweight   1   0   2
+
+# Taula de freqüències creuada
+tab <- table( covariates_sig$Cluster_aju , covariates_sig$BMI)
+
+# Proporcions per columnes (és a dir, dins de cada clúster)
+prop_tab <- prop.table(tab, margin = 1)
+
+# Mostrar les proporcions com a percentatge (opcional)
+round(prop_tab * 100, 1)
+
+tab_long <- reshape2::melt(prop_tab)
+colnames(tab_long) <- c("Group", "BMI", "Percentage")
+tab_long
+
+p_value <- chisq.test(table(covariates_sig$BMI, covariates_sig$Cluster_aju))$p.value
+p_value #   0.0150077
+
+tab_long$BMI <- factor(tab_long$BMI, levels = c("Underweight", "Normal", "Obesity" ,  "Overweight"))
+
+jpeg(paste0("figures/4_barplot_cluster_BMI.jpeg"),width=5,height=5,units="in",res=300)
+ggplot(tab_long, aes(x = Group, y = Percentage, fill = BMI)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  scale_fill_manual(values = colors) +  # Personalitza els colors
+  theme_classic() +
+  theme(
+    legend.position = "bottom",  # Posició de la llegenda
+    axis.text.x = element_text(size = 15),  # Mida de la lletra de l'eix X
+    axis.text.y = element_text(size = 15),  # Mida de la lletra de l'eix Y
+    axis.title = element_text(size = 15), 
+    plot.title = element_text(size = 20),# Mida de la lletra dels títols dels eixos
+    legend.title = element_blank()  # Elimina el títol de la llegenda
+  ) +
+   ggtitle("BMI") +
+  ylab("Percentage (%)") +
+  xlab(NULL) +
+      annotate("text", x = 1, y = max(tab_long$Percentage) + 0.1 , 
+               label = paste("p-value", round(p_value, 4)), size = 5)
+
+
+dev.off()
+
+```
+
+
+
+## b Decision tree
+
+veure: https://okanbulut.github.io/bigdata/supervised-machine-learning-part-i.html 
+
+```{r}
+
+# 7 quines variables expliquen el major % de variabilitat en els clusters?
+##  Recursive Partitioning (RP) o altres mètodes de modelització predictiva.
+## L'RP construeix un arbre de decisió per predir el clúster a partir de covariables com edat, sexe, tipus de part, ús d’antibiòtics, etc. Això et diu quines variables són més informatives per separar els clústers.
+
+## tambe es pot aplicar Random forest per veure l'importancia de les covariables
+
+library(rpart)
+library(rpart.plot)
+
+
+
+
+# BASH SCRIPT
+## cluster_variables_tree.sh
+
+
+# aplicat amb dos valors cp:
+      # 0.01
+      # 0.008
+
+
+# tree_model <- rpart(Cluster_aju ~ ., data = data_sample, method = "class", 
+#                     control = rpart.control(cp = 0.01, minsplit = 100))
+
+
+
+
+# load model
+tree_model <- readRDS("2_cluster_variable_model_tree_sel_0.01.rds")
+tree_model_0.008 <- readRDS("2_cluster_variable_model_tree_sel_0.008.rds")
+tree_model_0.005 <- readRDS("2_cluster_variable_model_tree_sel_0.005.rds")
+tree_model_0.005_xval <- readRDS("2_cluster_variable_model_tree_sel_0.005_xval.rds")
+
+```
+
+
+
+```{r}
+
+
+jpeg(paste0("figures/2_variable_tree_sel.jpeg"),width=4,height=3,units="in",res=400)
+rpart.plot(tree_model_0.005, extra = 101,  box.palette=list("#a39dbf", "#D9AD29FF", "salmon3"))
+dev.off()
+
+rpart.plot(tree_model, extra = 101,  box.palette=list("#a39dbf",  "salmon3"))
+
+
+rpart.plot(tree_model_0.005_xval, extra = 101,  box.palette=list("#a39dbf", "#D9AD29FF", "salmon3"))
+```
+
+
+```{r}
+
+# veure importancia de les variables
+printcp(tree_model_0.005_xval)
+plotcp(tree_model_0.005_xval) #3 nomes si s'ha utilitzat cross validation 
+
+
+importance(tree_model_0.005_xval)
+
+```
+```{r}
+# print the output of our model using printcp():
+  
+## *nsplit* is the number of splits in the decision tree based on the complexity parameter, 
+## *error* is the relative error (i.e., 1 − R 2  ) of the solution
+
+
+
+summary(tree_model_0.005) # rvisar: variable importance
+
+
+# Variable importance
+# phyA_mets_week_rv        antibiotic  smoking_habit_rv            HTA_rv       alcohol_dos  adenoma_polyp_rv 
+#                22                20                15                10                 9                 8 
+#               BMI         Ethnicity               Age 
+#                 6                 5                 5 
+
+
+
+# these show the importance of the variables for our estimated decision tree model. The larger the values are, the more crucial they are for the model
+
+
+
+
+
+# print out the decision rules - taula dels arbre
+rpart.rules(tree_model_0.005, cover = TRUE)
+
+
+
+
+
+#  classification accuracy . Otherwise, it is hard to justify whether or not the estimated decision tree would work accurately for prediction. 
+library(dplyr)
+
+dt_pred <- predict(tree_model_0.005, covariates) %>%
+  as.data.frame()
+
+head(dt_pred)
+
+
+# Segons aquesta probabilitat es pot analitzar accuracy, sensitivity etc
+
+
+
+
+```
+
+
+```{r}
+# estudi cluster - relacio amb les variables importants resultants del model
+
+
+# Test de ANOVA
+predict(tree_model, type = "class")
+table(predict(tree_model, type = "class"), data_sample$Cluster_aju)
+
+# variables 
+summary(tree_model_0.005)
+# phyA_mets_week_rv        
+# antibiotic  
+# smoking_habit_rv            
+# HTA_rv       
+# alcohol_dos  
+# adenoma_polyp_rv 
+# BMI         
+# Ethnicity               
+# Age 
+
+
+variables_importants <- c("phyA_mets_week_rv", "antibiotic",   "smoking_habit_rv", "HTA_rv",  "alcohol_dos", "adenoma_polyp_rv",  "BMI", "Ethnicity", "Age"  )
+
+
+# estic per aqui:
+
+for (i in variables_importants) {
+  print(i)  # Per saber quina variable estàs testant
+  print(chisq.test(table(covariates$Cluster_aju, covariates[[i]])))
+}
+
+
+
+covariates$alcohol_dos
+
+
+kruskal.test(covariates[[i]] ~ as.factor(covariates$Cluster_aju))
+
+
+
+
+for (var in variables_importants) {
+  var_data <- covariates[[var]]
+  
+  cat("\n🔹 Variable:", var, "\n")
+  
+  if (is.numeric(var_data)) {
+    # Per variables numèriques → Kruskal-Wallis (més robust)
+    test_result <- kruskal.test(var_data ~ as.factor(covariates$Cluster_aju))
+    print(test_result)
+    
+  } else if (is.factor(var_data) || is.character(var_data)) {
+    # Per variables categòriques
+    tbl <- table(covariates$Cluster_aju, var_data)
+    
+    if (any(tbl < 5)) {
+      test_result <- fisher.test(tbl)
+    } else {
+      test_result <- chisq.test(tbl)
+    }
+    
+    print(test_result)
+  }
+}
+
+
+############ estic per aqui
+```
+
+
+
+
+
+## c Random Forest
+
+Els arbres de decisio a vegades no son suficientment robustos, aj que un petit canvi en les dades pot causar un cambi significatiu a l'arbres estimat final.
+
+Uan alternativa es: Random Forest. 
+
+
+
+```{r}
+
+# OPCIO 2 RANDOM FOREST
+
+library(randomForest)
+
+## Aplicar random forest per predir el clúster basat en covariables
+
+
+
+data_sample_df_noomit <- na.omit(data_sample_df)
+
+
+# prova a eliminar:
+################################################
+data_net <- covariates[complete.cases(covariates), ] # 555
+###################################################
+
+
+rf_model <- randomForest(Cluster_aju ~ ., data = data_net, importance = TRUE, ntree = 1000)
+
+
+
+
+## Veure la importància de les variables
+importance(rf_model)
+varImpPlot(rf_model)
+print(rf_model)
+
+
+plot(rf_model)
+
+
+
+# RESULTAT - massa errors. nomes clasifica mitjanament be, el cluster 1
+
+```
+
+
+
+
+
+# 6 Functional predicition HUMAN PENDENT
+
+#################### PENDENT HUUMAN
+
+```{r}
+
+############################################## PENDENT es chat
+
+install.packages("remotes")
+remotes::install_github("nick-youngblut/Tax4Fun")
+
+library(Tax4Fun)
+
+
+
+# Carregar dades de shotgun metagenomics processades (per exemple, en format phyloseq)
+physeq <- readRDS("dades_shotgun_metagenomics.rds")  # Substitueix pel teu fitxer
+
+# Visualitzar la taula de taxonomia
+tax_table(physeq)
+
+# Utilitzar Tax4Fun per obtenir funció metabòlica a partir de la taxonomia
+# Exemples de funcionament del paquet
+taxa_fun <- tax4fun(physeq, 
+                    organism = "Bacteria",  # Si és per a bacteris (també es poden analitzar altres organismes)
+                    kegg = TRUE)  # Activar el mapeig a KEGG per rutes metabòliques
+
+# Mostrar les prediccions de funció metabòlica
+head(taxa_fun)
+
+# Si vols visualitzar les funcions associades a les espècies o a les mostres
+plot(taxa_fun)  # Pot variar depenent de les dades
+
+
+
+```
+
+
+
+
+
+# .
+
+
+############################################### no necessari
+
+
+
+
+# 1 PROBES. Cluster sp ~ sex + age cluster
+
+
+```{r}
+# A CONSIDERAR - ajustament edat + sexe
+
+
+# OPCIO 1.
+  # - fer cluster
+  # - aplicar model per ajustar
+  # - plotejar
+
+# OPCIO 2.
+  # - ajustar primer les dades
+  # - fer el cluster
+
+
+# opcio 3
+  # - utilitzar library(mclust) que fa cluster directament
+  #   clusters <- Mclust(data = abund_filt_gen, G = 4, X = model.matrix(~ age + sex, meta_data))
+  # RESULTAT: no funciona coloca la majoria de mostres dins el mateix cluster
+```
+
+
+## 1.1 OPCIO 3
+
+
+paquet Mclust. cluster i s'ajusta directament
+RESULTAT: no funciona coloca la majoria de mostres dins el mateix cluster
+
+```{r}
+# 0 transformar les dades
+
+clr_data <- clr_species
+```
+
+
+
+```{r}
+# 1  determinar nº cluster optim
+library(factoextra)
+
+## Això et mostrarà un gràfic i podràs escollir el punt d'inflexió per definir K.
+fviz_nbclust(clr_data, kmeans, method = "wss") +
+  ggtitle("Elbow Method")
+
+
+
+
+
+bic_values <- sapply(1:10, function(i) {
+  model <- Mclust(data = clr_data, G = i, X = model.matrix(~ Age + Sex, data_sample))
+  return(model$bic)
+})
+
+saveRDS(bic_values, "bic_values.rds")
+
+plot(1:10, bic_values, type = "b", main = "BIC vs G", xlab = "Number of Clusters", ylab = "BIC")
+```
+
+
+```{r}
+
+# calcul cluster ajustant per sexe i edat
+
+library(mclust) 
+clusters <- Mclust(data = clr_data, G = 6, X = model.matrix(~ Age + Sex, data_sample))
+
+
+
+# 3 Afegir els clústers a les dades
+identical(rownames(data_sample), names(clusters))
+data_sample$Cluster_adj <- as.factor(clusters)
+data_sample
+
+
+
+
+
+```
+
+
+
+
+
+
+## 1.2 OPCIO 2
+
+ # - 1 Model regressio ajustant per edat i sexe amb les  dades s'abundancia absoluta
+ # - 2 obtenir els residus 
+ # - 3 transformacio clr
+ # - 4 fer el cluster
+
+
+
+```{r}
+# caregar dades no transformades
+otu_table <- otu_table(phylo)
+otu_table <- as.data.frame(t(otu_table))
+otu_table
+
+data_sample
+
+
+table(identical(rownames(otu_table), rownames(data_sample)))
+
+
+otu_table_meta <- otu_table
+otu_table_meta$sex <- data_sample$Sex
+otu_table_meta$Age <- data_sample$Age
+
+```
+
+```{r}
+
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/normalization.R")
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/importancies.R")
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_functions.R")
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_similarity.R")
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_pca.R")
+
+
+abund_filt_sp <- filter_matrix(otu_table,nsamples_filter = ceiling(nrow(otu_table)*0.05)) 
+ntaxa_sp <- data.frame(species=c(ncol(otu_table),ncol(abund_filt_sp)))
+rownames(ntaxa_sp) <- c("Nofilt","Filtered")
+ntaxa_sp 
+```
+
+
+
+
+
+```{r}
+# - 1 Model regressio ajustant per edat i sexe amb les  dades s'abundancia absoluta
+
+# 2. Ajustar per edat i sexe
+# Per cada espècie (columna), ajustem per edat i sexe i obtenim els residus
+adjusted_otu_table <- abund_filt_sp %>%
+  apply(2, function(x) {  # Ara 'apply' va per columnes, cada columna és una espècie
+    lm_model <- lm(x ~ data_sample$Age + data_sample$Sex)  # Ajust per edat i sexe
+    residuals(lm_model)  # Obtenim els residus
+  })
+
+
+adjusted_otu_table
+
+```
+
+
+```{r}
+ # - 2 obtenir els residus 
+
+# Convertim la llista de residus a un dataframe
+adjusted_otu_table <- as.data.frame(adjusted_otu_table)
+adjusted_otu_table
+```
+
+
+
+```{r}
+# - 3 transformacio clr
+# Afegim una constant per assegurar-nos que els residus són positius
+# El valor mínim de la matriu residual
+min_residual <- min(adjusted_otu_table)
+
+# Si el valor mínim és negatiu, desplaçarem els residus sumant el valor absolut del mínim
+if (min_residual < 0) {
+  adjusted_otu_table <- adjusted_otu_table - min_residual
+}
+
+# transformacio dades
+library(zCompositions)
+zeros_specie<-cmultRepl(adjusted_otu_table, output = "p-counts",method = "SQ",z.warning = 0.95)
+clr_species<-compositions::clr(zeros_specie)
+clr_species<-as.data.frame(clr_species)
+
+
+
+```
+
+```{r}
+# - 4 fer el cluster
+
+
+clr_data <- clr_species
+
+library(factoextra)
+
+## Això et mostrarà un gràfic i podràs escollir el punt d'inflexió per definir K.
+fviz_nbclust(clr_data, kmeans, method = "wss") +
+  ggtitle("Elbow Method")
+
+
+
+
+
+```
+
+
+
+```{r}
+
+# 2 Executar K-means
+set.seed(123)  # Assegura reproductibilitat
+kmeans_result <- kmeans(clr_data, centers = 3, nstart = 25)
+
+
+# 3 Afegir els clústers a les dades
+identical(rownames(data_sample), names(kmeans_result$cluster))
+data_sample$Cluster <- as.factor(kmeans_result$cluster)
+data_sample
+```
+
+
+
+```{r}
+# PLOTEJAR CLUSTERS - DIRECTAMENT
+
+colors <- c(  "#a39dbf", "#D9AD29FF","salmon3" ,"lightgrey", "darkseagreen" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+
+
+# Extraure les dades del resultat de fviz_cluster per poder usar-les en ggplot
+cluster_data <- fviz_cluster(kmeans_result, data = clr_data, geom = "point", ellipse.type = "convex", show.clust.cent = TRUE)
+
+# Els resultats de fviz_cluster es poden extreure i passar-los a un format útil per ggplot
+data_for_ggplot <- cluster_data$data
+
+
+
+
+ggplot(data_for_ggplot, aes(x = x, y = y, color = cluster
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  # labs(
+  #   title = "PCA Euclidean distance health status",
+  #   x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+  #   y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  # ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  # annotate("text", x = -35, y = 35,
+  #          label = paste("p-value:", round(p.value_adonis, 5)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+
+
+# 6 plot - opcio rapida
+#fviz_cluster(kmeans_result, data = clr_data, geom = "point", ellipse.type = "convex")
+
+```
+
+
+
+
+```{r}
+
+
+# amb dades ajustades per edat i sexe
+clr_dist <- vegan::vegdist(clr_data, method = "euclidean") 
+
+target <- factor(data_sample$Cluster)
+
+
+# BETA DIVERSITY
+  
+# res_adonis<-adonis2(clr_dist ~ target,p.adjust.m = "fdr",permutations=9999) 
+# p.value_adonis <- res_adonis$`Pr(>F)`[1]
+  
+  
+  
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      cluster = factor(data_sample$Cluster))
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c(  "#a39dbf", "#D9AD29FF","salmon3" ,"lightgrey", "darkseagreen" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = target
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Euclidean distance Cluster 3 - sp",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  # annotate("text", x = -35, y = 35,
+  #          label = paste("p-value:", round(p.value_adonis, 5)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+```
+
+```{r}
+
+
+# amb dades sense ajustar:
+clr_species<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/clr_species_BEC.rds")
+clr_data <- clr_species
+
+
+clr_dist <- vegan::vegdist(clr_data, method = "euclidean") 
+
+target <- factor(data_sample$Cluster)
+
+
+# BETA DIVERSITY
+  
+# res_adonis<-adonis2(clr_dist ~ target,p.adjust.m = "fdr",permutations=9999) 
+# p.value_adonis <- res_adonis$`Pr(>F)`[1]
+  
+  
+  
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      cluster = factor(data_sample$Cluster))
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c(  "#a39dbf", "#D9AD29FF","salmon3" ,"lightgrey", "darkseagreen" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = target
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Euclidean distance Cluster 3 - sp",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  # annotate("text", x = -35, y = 35,
+  #          label = paste("p-value:", round(p.value_adonis, 5)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+```
+
+
+
+
+
+
+
+
+# 3 sp cluster 
+
+sense ajustar
+
+```{r}
+# 0 transformar les dades
+
+clr_data <- clr_species
+
+
+
+```
+
+
+## 2.1 calcular
+
+```{r}
+# 1  determinar nº cluster optim
+library(factoextra)
+
+## Això et mostrarà un gràfic i podràs escollir el punt d'inflexió per definir K.
+fviz_nbclust(clr_data, kmeans, method = "wss") +
+  ggtitle("Elbow Method")
+
+
+```
+
+
+```{r}
+
+# 2 Executar K-means
+set.seed(123)  # Assegura reproductibilitat
+kmeans_result <- kmeans(clr_data, centers = 3, nstart = 25)
+
+
+# 3 Afegir els clústers a les dades
+identical(rownames(data_sample), names(kmeans_result$cluster))
+data_sample$Cluster <- as.factor(kmeans_result$cluster)
+data_sample
+```
+
+
+
+
+```{r}
+
+
+# 5 model per ajustar per edat i sexe: 
+#lm(cluster ~ age + sex, data = meta_data)
+
+```
+
+## 2.2 plotejar
+
+```{r}
+# PLOTEJAR CLUSTERS - DIRECTAMENT
+
+colors <- c(  "#a39dbf", "#D9AD29FF","salmon3" ,"lightgrey", "darkseagreen" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+
+
+# Extraure les dades del resultat de fviz_cluster per poder usar-les en ggplot
+cluster_data <- fviz_cluster(kmeans_result, data = clr_data, geom = "point", ellipse.type = "convex", show.clust.cent = TRUE)
+
+# Els resultats de fviz_cluster es poden extreure i passar-los a un format útil per ggplot
+data_for_ggplot <- cluster_data$data
+
+
+
+
+ggplot(data_for_ggplot, aes(x = x, y = y, color = cluster
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  # labs(
+  #   title = "PCA Euclidean distance health status",
+  #   x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+  #   y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  # ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  # annotate("text", x = -35, y = 35,
+  #          label = paste("p-value:", round(p.value_adonis, 5)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+
+
+# 6 plot - opcio rapida
+fviz_cluster(kmeans_result, data = clr_data, geom = "point", ellipse.type = "convex")
+
+```
+
+
+
+
+
+## 2.3 Diversitat alfa
+
+```{r}
+# PENDENTTTTTT
+```
+
+
+## 2.4 Diversitat beta
+
+
+```{r}
+clr_dist <- vegan::vegdist(clr_data, method = "euclidean") 
+
+target <- factor(data_sample$Cluster)
+
+
+# BETA DIVERSITY
+  
+res_adonis<-adonis2(clr_dist ~ target,p.adjust.m = "fdr",permutations=9999) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+  
+  
+  
+#  Calcular les coordenades principals amb cmdscale
+pcoa_result <- cmdscale(clr_dist, k = 2, eig = TRUE)
+
+
+#Crear un dataframe amb els resultats de la PCoA
+pcoa_df <- data.frame(PCoA1 = pcoa_result$points[,1],
+                      PCoA2 = pcoa_result$points[,2],
+                      cluster = factor(data_sample$Cluster))
+
+## Proportion of variation captured by each eigen vector
+explained_var <- round(((pcoa_result$eig)/sum(pcoa_result$eig))*100,2)
+
+
+colors <- c(  "#a39dbf", "#D9AD29FF","salmon3" ,"lightgrey", "darkseagreen" )
+
+# Pas 4: Crear el gràfic amb ggplot2
+
+
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = target
+                              )) +
+  geom_point(size = 2) + 
+  scale_color_manual(values = colors) +  # Usa un vector de colors definit
+  labs(
+    title = "PCA Euclidean distance Cluster 3 - sp",
+    x = paste0("PC1 - ", round(explained_var[1], 2), "%"),
+    y = paste0("PC2 - ", round(explained_var[2], 2), "%")
+  ) +
+  theme_classic() +
+  theme(plot.title = element_text(hjust = 0.5)) +
+  
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0.5, face = "bold"),  # Mida de lletra del títol del gràfic
+        legend.text = element_text(size = 15),
+        legend.box = "horizontal") +
+  # annotate("text", x = -35, y = 35,
+  #          label = paste("p-value:", round(p.value_adonis, 5)),
+  #          size = 5, hjust = 0.5, vjust = 0.5, color = "black")+
+  
+  stat_ellipse(type = "norm", level = 0.95)  # Afegeix les el·lipses
+
+
+
+```
+
+
+
+## 2.4 variables major % variabilitat
+
+
+
+```{r}
+
+################# PENDENT
+
+# 7 quines variables expliquen el major % de variabilitat en els clusters?
+##  Recursive Partitioning (RP) o altres mètodes de modelització predictiva.
+## L'RP construeix un arbre de decisió per predir el clúster a partir de covariables com edat, sexe, tipus de part, ús d’antibiòtics, etc. Això et diu quines variables són més informatives per separar els clústers.
+
+## tambe es pot aplicar Random forest per veure l'importancia de les covariables
+
+library(rpart)
+library(rpart.plot)
+
+## Model d’arbre de decisió per predir els clústers
+rp_model <- rpart(cluster ~ edat + sexe + antibiòtics + tipus_part + alimentació, data = dades_microbiota, method = "class")
+
+## Plotejar l'arbre
+rpart.plot(rp_model, type=2, extra=104, box.palette="Blues")
+
+
+####### o
+
+library(randomForest)
+
+## Aplicar random forest per predir el clúster basat en covariables
+rf_model <- randomForest(as.factor(cluster) ~ edat + sexe + antibiòtics + tipus_part + alimentació, 
+                         data = dades_microbiota, importance = TRUE, ntree = 500)
+
+## Veure la importància de les variables
+importance(rf_model)
+varImpPlot(rf_model)
+
+
+
+```
+
+
+
+
+# .

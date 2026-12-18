@@ -1,0 +1,629 @@
+---
+title: "1_clusters"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+R studi -> ondemand
+
+*OBJECTIUS*
+
+selecció de marcadors microbians i construcció d’un índex de microbiota, combinant Random Forest (RF) i LASSO,
+
+
+
+Objectiu global
+ - Identificar espècies clau de cada grup/clúster: reduir a un nombre manejable de marcadors (10–20 per persona total, 3–7 per cluster).
+ - Construir un índex de microbiota que pugui classificar un individu com a “perfil bo” o “perfil dolent” (segons article de Nature).
+ - Mantenir un procediment replicable i que permeti validar amb submostreig i tests de RF i LASSO.
+
+
+*Flux*
+
+1 - ANCOM-BC: comparar tots els clusters i obtenir taxons diferencialment abundants (FDR < 0.05 diferents vs els altres dos clusters).
+2 - Random Forest: aplicar sobre aquestes espècies preseleccionades → extreure top 50–100 variables més importants.
+3 - LASSO amb submostreig x100: refinar i seleccionar els marcadors finals (3–7 per cluster).
+
+
+```{r include=FALSE}
+
+library(phyloseq)
+library(openxlsx)
+
+```
+
+
+
+```{r}
+
+colors <- c(  "#a39dbf", "#D9AD29FF","salmon3" ,"lightgrey", "darkseagreen", "#E37E00FF" )
+
+```
+
+
+
+*################################*
+# 0 Càrrega de les dades  
+*################################*
+
+```{r}
+
+# METADATA
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC_net.rds")
+
+data_sample <- data.frame(sample_data(phylo))
+
+cluster_sample <- readRDS("../6_clusters/data_sample_cluster.rds")
+
+# DADES MICROBIOMA TRANSFORMADES
+
+# dades clr transformades
+clr_species<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/clr_species_BEC.rds")
+
+table(is.na(cluster_sample$Alcohol_consumption))
+```
+
+*################################*
+# 1 DADES ANCOMBC
+*################################*
+
+```{r}
+# RESULTANTS ANCOM
+
+sp_diff_cluster_1_res <- read.xlsx("../6_clusters/figures/sp_diff_ANCOM_cluster_1_res.xlsx")
+sp_diff_cluster_2_res <- read.xlsx("../6_clusters/figures/sp_diff_ANCOM_cluster_2_res.xlsx")
+sp_diff_cluster_3_res <- read.xlsx("../6_clusters/figures/sp_diff_ANCOM_cluster_3_res.xlsx")
+
+```
+
+
+```{r}
+# sp diferencials a cluster 1:
+
+sp_diff_cluster_1_res
+
+sp_diff_cluster_2_res[sp_diff_cluster_2_res$clu2_vs3_qval > 0.05,]
+sp_diff_cluster_2_res[sp_diff_cluster_2_res$clu2_vs1_qval > 0.05,]
+
+
+# unir taxons i quedarme amb unics:
+
+ANCOM_all_results <- c(sp_diff_cluster_1_res$taxon, sp_diff_cluster_2_res$taxon, sp_diff_cluster_3_res$taxon)
+table(duplicated(ANCOM_all_results))
+# FALSE  TRUE 
+#   433   464
+
+length(unique(ANCOM_all_results))
+ANCOM_all_results <- unique(ANCOM_all_results)
+```
+
+
+
+```{r}
+# unio features + resultats ANCOM
+
+# sel especies abundance
+
+ANCOM_all_results <- sub(".*;", "", ANCOM_all_results)  
+table(ANCOM_all_results %in% colnames(clr_species))
+# TRUE 
+#  433 
+clr_species_Sel <- clr_species[,colnames(clr_species) %in% ANCOM_all_results ]
+
+
+# metadata: edat , sexe i cluster
+
+cluster_sample_sel <- cluster_sample[,c("Cluster_aju", "Sex", "Age" )]
+
+table(identical(rownames(clr_species_Sel), rownames(cluster_sample_sel)))
+
+RF_data <- cbind(cluster_sample_sel, clr_species_Sel)
+
+
+
+
+
+ 
+```
+
+
+
+
+*################################*
+# 2 TRAN / TEST DATA
+*################################*
+
+
+Generació de subset test / train
+
+
+```{r}
+# TRAIN - TEST SET: Es divideix el conjunt de dades en conjunts de train i test utilitzant la funció sample() per seleccionar un 80% de les observacions per entrenar el model.
+
+set.seed(1234)
+train_index <- sample(nrow(RF_data), 0.75*nrow(RF_data))
+
+#TRAINING_set: 
+train_data <- RF_data[train_index,]
+table(train_data$Cluster_aju)
+# 1   2   3 
+# 338 383 248 
+
+
+#TEST_SET:
+test_data <- RF_data[-train_index,]
+table(test_data$Cluster_aju)
+# 1   2   3 
+# 102 126  95 
+
+
+
+## 1.- Separe m la variable resposta (cluster_adj) dels predictors (La resta de variables)
+# train <- train_data
+# y_train <- as.matrix(train$Cluster_aju)
+# x_train <- as.matrix(subset(train, select = -Cluster_aju))
+# 
+# 
+# test <- test_data
+# y_test <- as.matrix(test$Cluster_aju)
+# x_test <- as.matrix(subset(test, select = -Cluster_aju))
+# test
+```
+
+
+
+
+
+
+*################################*
+# 3 RF
+*################################*
+
+
+```{r}
+library(randomForest)
+
+
+x_rf <- train_data[, setdiff(colnames(train_data), "Cluster_aju")]
+y_rf <- as.factor(train_data$Cluster_aju)
+
+rf <- randomForest(
+  x = x_rf,
+  y = y_rf,
+  ntree = 800,
+  mtry = floor(sqrt(ncol(x_rf))),
+  importance = TRUE
+)
+
+saveRDS(rf,"8_rf.rds")
+
+plot(rf)
+varImpPlot(rf)
+
+```
+
+
+
+```{r}
+# imp <- varImpPlot(rf)
+# imp <- as.data.frame(imp)
+
+
+imp <- data.frame(
+  Variable = rownames(rf$importance),
+  Importance = rf$importance[, "MeanDecreaseGini"]
+)
+
+# mantenir només espècies
+imp_species <- imp[!imp$Variable %in% c("Sex", "Age"), ]
+top100 <- head(imp_species[order(-imp_species$Importance), ], 100)
+
+```
+
+
+
+*################################*
+# 4 LASSO
+*################################*
+
+
+```{r}
+library(glmnet)
+
+set.seed(123)
+n_boot <- 100
+selected_list <- list()
+
+x <- as.matrix(train_data[, top100$Variable])
+y <- as.factor(train_data$Cluster_aju)
+
+for (i in 1:n_boot){
+  
+  idx <- sample(1:nrow(x), replace = TRUE)
+  
+  cv <- cv.glmnet(
+    x[idx,],
+    y[idx],
+    family = "multinomial",
+    alpha = 1,
+    type.multinomial = "grouped"
+  )
+  
+  best_lambda <- cv$lambda.min
+  model <- glmnet(
+    x[idx,],
+    y[idx],
+    family = "multinomial",
+    lambda = best_lambda,
+    alpha = 1,
+    type.multinomial = "grouped"
+  )
+  
+  # extreure marcadors seleccionats en almenys 1 cluster
+  selected <- unique(unlist(
+    lapply(model$beta, function(mat){
+      rownames(mat)[mat[,1] != 0]
+    })
+  ))
+  
+  selected_list[[i]] <- selected
+}
+
+freq <- sort(table(unlist(selected_list)), decreasing = TRUE)
+
+# Marcadors finals (freq ≥ 20 vegades)
+final_markers <- names(freq[freq >= 95])
+final_markers
+length(final_markers) #27 variables
+
+
+
+#  [1] "CAG-269_sp900760175"            "CAG-460_sp900544625"            "Holdemanella_sp900547815"      
+#  [4] "MGYG000000709"                  "MGYG000001870"                  "Prevotella_sp900765465"        
+#  [7] "Prevotellamassilia_timonensis"  "Roseburia_sp900542495"          "Streptococcus_sp001556435"     
+# [10] "UBA11452_sp003526375"           "UMGS1781_sp900555075"           "CAG-273_sp003534295"           
+# [13] "CAG-433_sp900546245"            "CAG-452_sp000434035"            "Prevotella_sp000436035"        
+# [16] "Prevotella_sp003447235"         "Prevotellamassilia_sp900539625" "CAG-245_sp000434195"           
+# [19] "Phocaeicola_dorei"              "CAG-273_sp000435755"            "CAG-312_sp900545715"           
+# [22] "UMGS1696_sp900753285"           "CAG-170_sp002404795"            "CAG-302_sp000431795"           
+# [25] "Evtepia_gabavorous"             "Prevotella_sp900556395"         "Prevotella_sp900557255"   
+
+saveRDS(selected_list, "8_selected_list_lasso_100.rds")
+```
+
+
+
+
+*################################*
+# 5 INDEX
+*################################*
+
+5 Índex microbiota específic per cluster (3 índexs)
+Com que tenim 3 clusters, obtenim 3 índexs, un per cluster:
+
+```{r}
+# seleccio top variables:
+
+x_sel <- as.matrix(train_data[, final_markers])
+y <- as.factor(train_data$Cluster_aju)
+
+
+
+# Tornem a ajustar un model final LASSO amb totes les dades
+final_cv <- cv.glmnet(
+  x_sel, y,
+  family = "multinomial",
+  alpha = 1
+)
+
+final_model <- glmnet(
+  x_sel, y,
+  family = "multinomial",
+  lambda = final_cv$lambda.min,
+  alpha = 1
+)
+
+# Beta per cluster
+betas <- final_model$beta  # llista: 3 matrius (una per cluster)
+
+# Índex per mostra per cada cluster
+index_df <- data.frame(
+  Sample = rownames(train_data)
+)
+
+for (cl in levels(y)){
+  beta_vec <- betas[[cl]][final_markers, 1]
+  index_raw <- as.matrix(train_data[, final_markers]) %*% beta_vec
+  
+  # normalitzar 0-1
+  index_norm <- (index_raw - min(index_raw)) / (max(index_raw) - min(index_raw))
+  index_df[[paste0("Index_", cl)]] <- index_norm
+}
+
+
+
+final_model$beta
+```
+
+
+
+
+
+# 6 TEST
+
+```{r}
+
+#COmprovació
+x_test <- as.matrix(test_data[, final_markers])
+results_pred_test <- predict(final_model, newx = as.matrix(x_test), type = "class")
+
+final_model$beta
+#Incloent probabilitats:
+
+results_pred_test_prob <- predict(final_model, newx = as.matrix(x_test), type = "response")
+
+```
+
+
+
+
+
+
+```{r}
+## DADES TRAIN
+
+y_pred_df <- as.data.frame(results_pred_test)
+
+
+test_data <- as.data.frame(test_data)
+test_data$pred <- y_pred_df$s0
+
+
+# Estudi resultats predicció
+
+anova_res <- aov(test_data$pred ~ y_test)
+summary(anova_res)
+tpval <- summary(anova_res)[[1]][["Pr(>F)"]][1]
+tpval <- format(tpval, scientific = TRUE, digits = 3)
+
+
+ggplot(test_data, aes(x= pred, fill= Cluster_aju)) +
+  geom_bar(position="dodge", alpha=0.7) +
+  scale_fill_manual(values = c(colors)) +
+  labs(caption = paste0("t-test pval=", tpval)) +
+  theme_minimal()
+
+
+
+```
+
+
+
+
+
+```{r}
+#Confusion matrix
+th <- 0.4
+# Creacio variable pred. 
+y_pred_bin <- y_pred_df
+y_pred_bin <- y_pred_bin$s1
+y_pred_bin[y_pred_bin<th] <- 0
+#pred_bin[pred_bin > 0.09 & pred_bin < 0.15] <- 2 
+y_pred_bin[y_pred_bin>=th] <- 1
+
+
+## OPCIO 2
+cm2 <- table(predicted=y_pred_df$s0, true=test_data$Cluster_aju)
+cm2
+
+#PLOT
+library(cvms)
+y_conf_mat <- confusion_matrix(targets = test_data$Cluster_aju, predictions = y_pred_df$s0)
+y_conf_mat 
+plot_confusion_matrix(y_conf_mat)
+
+
+```
+
+```{r echo=FALSE}
+
+
+                     
+#accuracy = (TP + TN) / (TP + TN + FP + FN)
+accuracy2 <- sum(diag(cm2))/sum(cm2)
+
+#sensitivity = TP / (TP + FN)
+sensitivity2 <-  cm2[2, 2] / sum(cm2[, 2]) 
+
+
+#specificity = TN / (TN + FP)
+specificity2 <- cm2[1, 1] / sum(cm2[, 1])
+
+
+
+cat("Sensitivity:", sensitivity2, "\n")
+cat("Specificity:", specificity2, "\n")
+cat("Accuracy:", accuracy2, "\n")
+
+# Sensitivity: 0.952381 
+# Specificity: 0.9117647 
+# Accuracy: 0.9349845 
+```
+
+
+
+
+
+
+
+
+
+
+
+### avaluació all - plot
+
+```{r}
+# ROC curve per a les tres variables
+
+
+library(pROC)
+
+# Comparació 1: 1 vs 2
+df1 <- test_data[test_data$Cluster_aju %in% c("1", "2"), ]
+df1$Cluster_aju <- factor(df1$Cluster_aju, levels = c("1", "2"))
+response_case1 <- ifelse(df1$Cluster_aju == "1", 1, 0)
+df1$pred <- as.numeric(df1$pred)
+ver1 <-verification::roc.area(as.numeric(response_case1), as.numeric(df1$pred)) #  1.030608e-10
+pval <- ver1$p.value #1.027151e-06
+roc1 <- roc(df1$Cluster_aju, df1$pred)
+auc_case1<- auc(roc1) 
+
+ci_case1 <- ci.auc(auc_case1)
+ci_l_case1 <- round(ci_case1[1], 2)
+ci_u_case1 <- round(ci_case1[3], 2)
+
+legend_text_case1 <- paste0("AUC: ", round(auc_case1, 2)," 95% CI ","(", ci_l_case1, " - ", ci_u_case1, ")")
+#"AUC: 0.92 95% CI (0.88 - 0.96)"
+
+
+
+
+# Comparació 2: NAT vs Tumor
+df2 <- test_data[test_data$Cluster_aju %in% c("2", "3"), ]
+df2$Cluster_aju <- factor(df2$Cluster_aju, levels = c("2", "3"))
+response_case2 <- ifelse(df2$Cluster_aju == "2", 1, 0)
+df2$pred <- as.numeric(df2$pred)
+ver2 <-verification::roc.area(as.numeric(response_case2), as.numeric(df2$pred)) #  1.030608e-10
+pval2 <- ver2$p.value #0.008677513
+roc2 <- roc(df2$Cluster_aju, df2$pred)
+auc_case2<- auc(roc2) 
+
+ci_case2 <- ci.auc(auc_case2)
+ci_l_case2 <- round(ci_case2[1], 2)
+ci_u_case2 <- round(ci_case2[3], 2)
+
+legend_text_case2 <- paste0("AUC: ", round(auc_case2, 2)," 95% CI ","(", ci_l_case2, " - ", ci_u_case2, ")")
+#"AUC: 0.94 95% CI (0.9 - 0.99)"
+
+
+
+# Comparació 3: 1 vs 3
+df3 <- test_data[test_data$Cluster_aju %in% c("1", "3"), ]
+df3$Cluster_aju <- factor(df3$Cluster_aju, levels = c("1", "3"))
+response_case3 <- ifelse(df3$Cluster_aju == "1", 1, 0)
+df3$pred <- as.numeric(df3$pred)
+ver3 <-verification::roc.area(as.numeric(response_case3), df3$pred) #  1.030608e-10
+pval3 <- ver3$p.value #8.177558e-07
+roc3 <- roc(df3$Cluster_aju, df3$pred)
+auc_case3<- auc(roc3) 
+
+ci_case3 <- ci.auc(auc_case3)
+ci_l_case3 <- round(ci_case3[1], 2)
+ci_u_case3 <- round(ci_case3[3], 2)
+
+legend_text_case3 <- paste0("AUC: ", round(auc_case3, 2)," 95% CI ","(", ci_l_case3, " - ", ci_u_case3, ")")
+#"AUC: 0.96 95% CI (0.93 - 0.99)"
+
+
+
+
+
+# Comparació d'AUC entre dos grups i obtenció de p-value
+p_val1 <- roc.test(roc1, roc2)$p.value  # Mucosa vs NAT vs NAT vs Tumor
+p_val2 <- roc.test(roc1, roc3)$p.value  # Mucosa vs NAT vs Mucosa vs Tumor
+p_val3 <- roc.test(roc2, roc3)$p.value  # NAT vs Tumor vs Mucosa vs Tumor
+
+# Imprimir p-values
+print(paste("P-value (Mucosa vs NAT vs NAT vs Tumor):", p_val1))
+print(paste("P-value (Mucosa vs NAT vs Mucosa vs Tumor):", p_val2))
+print(paste("P-value (NAT vs Tumor vs Mucosa vs Tumor):", p_val3))
+
+
+
+
+# Plotejar la primera corba ROC
+plot.roc(roc1, col="#a39dbf", lwd=2, main="ROC Curves", legacy.axes=TRUE)
+
+# Afegir les altres corbes ROC al mateix gràfic
+plot.roc(roc2, col="#D9AD29FF" , lwd=2, add=TRUE)
+plot.roc(roc3, col="salmon3"  , lwd=2, add=TRUE)
+
+
+
+# Llegenda per identificar cada corba
+legend("bottomright", legend=c("Mucosa vs NAT", "NAT vs Tumor", "Mucosa vs Tumor"), 
+       col=c("#a39dbf" , "#D9AD29FF" , "salmon3"  ), lwd=2)
+
+
+# Convertir les dades en dataframes
+roc1_df <- data.frame(
+  prediction = df1$pred,
+  labels = response_case1,
+  id = "1 vs 2"
+)
+
+roc2_df <- data.frame(
+  prediction = df2$pred,
+  labels = response_case2,
+  id = "2 vs 3"
+)
+
+
+roc3_df <- data.frame(
+  prediction = df3$pred,
+  labels = response_case3,
+  id = "1 vs 3"
+)
+
+roc_df <- rbind(roc1_df, roc2_df, roc3_df)
+
+
+library(plotROC)
+
+
+#png(paste0(results_dir,"8ROC_test_rf_coincident.png"), res=300, width =  1500 , height = 1000 , units = "px" )
+ggplot(roc_df, aes(m = prediction, d = labels, color = id)) + 
+  geom_roc(labels = TRUE, pointsize  = 0, n.cuts = 0)+
+   scale_color_manual(breaks = c("1 vs 2", "2 vs 3", "1 vs 3"),
+                        values=c("#a39dbf" , "#D9AD29FF" , "salmon3"   ))+
+   #ggtitle("ROC comparative")+
+  
+  ylab("True Positive Rate (Sensitivity)")+ 
+  xlab("False Positive Rate (1-Specificity)")+ 
+geom_segment(aes(x = 0, xend = 1, y = 0, yend = 1), color = "black",  lwd = 0.1)+
+  
+  annotate("text", x = 0.65, y = 0.25, label = paste0("1 vs 2 - AUC: ", round(auc_case1, 2), " ; pvalue: ", format(p_val1, scientific = TRUE, digits = 3) ), size=5)+
+  
+  annotate("text", x = 0.65, y = 0.17, label = paste0("2 vs 3 - AUC: ", round(auc_case2, 2), " ; pvalue: ", format(p_val2, scientific = TRUE, digits = 3) ), size=5)+
+  
+  annotate("text", x = 0.65, y = 0.09, label = paste0("1 vs 3 AUC: ", round(auc_case3, 2), " ; pvalue: ", format(p_val3, scientific = TRUE, digits = 3) ), size=5)+
+  
+  
+  #labs(color = "Model AUC (95CI)") + 
+    theme_classic() +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(size = 20),   # Mida de lletra del títol del gràfic
+        legend.title = element_blank(),         # Elimina el títol de la llegenda
+        legend.text = element_text(size = 15),
+        axis.line = element_line(color = "black", size = 0.5),
+        legend.position="bottom")  # Mida de lletra de la llegenda
+
+#dev.off()
+ 
+
+
+```
+
+
+
+
+
+
+

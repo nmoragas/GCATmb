@@ -1,0 +1,671 @@
+---
+title: "Diversity analysis"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+
+# ÍNDEX
+
+# Llibreries
+
+```{r include=FALSE}
+
+
+library(phyloseq)
+library(zCompositions)
+
+library(compositions)
+library(vegan)
+library(ecodist)
+library(microbiome)
+library(ggplot2)
+library(ggrepel)
+
+library(openxlsx)
+
+
+
+
+#library(ALDEx2) no l'he pogut intalar
+```
+
+
+
+# Declaració de funcions
+
+```{r warning=FALSE}
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/normalization.R")
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/importancies.R")
+
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_functions.R")
+
+
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_similarity.R")
+
+
+
+
+
+```
+
+
+```{r}
+
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/3_diversity_analysis")
+
+# colours
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+colour <- c( "lightgrey", "#a39dbf") 
+```
+
+
+
+################################
+# Càrrega de les dades  
+################################
+
+
+## for alpha diversity
+
+
+```{r}
+# rarefracted data:
+
+data_dir <- "/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/4_diversity_analysis/0_data_transformation/0_rarefaction/"
+
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_phylum.rds"))
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_family.rds"))
+# abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_genus.rds"))
+
+abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_specie.rds"))
+
+
+```
+
+
+
+
+## for beta diversity
+```{r}
+# load data
+
+# clr_abund<- readRDS("0_data_transformation/clr_phylum.rds")
+# clr_abund<-readRDS("0_data_transformation/clr_family.rds")
+# clr_abund<-readRDS("0_data_transformation/clr_genus.rds")
+
+
+clr_abund<-readRDS("0_data_transformation/clr_species.rds")
+```
+
+
+
+## batch
+
+```{r}
+
+id_mostres1 <- read.table("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/1r_enviament_2024_02_19/primer_enviement_mostres_seq_ID.txt")
+id_mostres1$batch <- c("batch1")
+
+id_mostres1$V1 <- gsub("C", "", id_mostres1$V1)
+id_mostres1$V1 <- gsub("B", "", id_mostres1$V1)
+
+id_mostres2 <- read.table("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/2n_enviament_2024-04-15/segon_enviement_mostres_seq_ID.txt")
+id_mostres2$batch <- c("batch2")
+
+id_mostres2$V2 <- gsub("B_1.fq.gz", "", id_mostres2$V2)
+id_mostres2$V1 <- NULL
+colnames(id_mostres2) <- c("V1","batch")
+
+
+id_mostres <- rbind(id_mostres1, id_mostres2)
+```
+
+
+################################
+# DATA PREPARATION
+################################
+
+
+
+
+```{r}
+
+# VARIABLES
+covariates <- data.frame(sample_data(abund_rare))
+
+
+#opcio all
+Questionari1 <- read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/questionari_nivell1.csv", sep=";", header = T)  
+Questionari1$entity_id <-gsub("^=E","E", Questionari1$entity_id)
+
+## select GCATmb patients:
+
+table(Questionari1$entity_id %in% covariates$entity_id)
+Questionari1 <- Questionari1[Questionari1$entity_id %in% covariates$entity_id,]
+
+## ordenar
+identical(Questionari1$entity_id , covariates$entity_id)
+Questionari1 <- Questionari1[match(covariates$entity_id, Questionari1$entity_id),]
+
+
+rownames(Questionari1) <- rownames(covariates)
+
+Questionari1
+
+table(Questionari1$ACTIVIDAD_FISICA_LIBRE_DEPORTE_REGULAR)
+table(is.na(Questionari1$ACTIVIDAD_FISICA_LIBRE_DEPORTE_REGULAR))
+
+
+# TENSION ARTERIAL
+
+tensioarterial <- read.table("/mnt/typhon/data/GCAT/GCAT_Freeze_September2022/bl/ta_nivell1.csv", sep=";", header = T)  
+tensioarterial$entity_id <-gsub("^=E","E", tensioarterial$entity_id)
+
+table(tensioarterial$entity_id %in% covariates$entity_id)
+tensioarterial <- tensioarterial[tensioarterial$entity_id %in% covariates$entity_id,]
+
+## ordenar
+identical(tensioarterial$entity_id , covariates$entity_id)
+tensioarterial <- tensioarterial[match(covariates$entity_id, tensioarterial$entity_id),]
+
+
+rownames(tensioarterial) <- rownames(covariates)
+
+table(tensioarterial$hypertension)
+table(is.na(tensioarterial$hypertension))
+
+
+
+```
+
+
+
+
+
+################################
+#      BATCH EFECT
+################################
+
+
+```{r}
+
+
+
+
+# ID BATCH
+id_mostres
+## select GCATmb patients:
+
+table(id_mostres$V1 %in% rownames(covariates))
+
+id_mostres <- id_mostres[id_mostres$V1 %in% rownames(covariates),]
+
+## ordenar
+identical(id_mostres$V1 , rownames(covariates))
+id_mostres <- id_mostres[match(rownames(covariates), id_mostres$V1),]
+
+
+id_mostres
+
+
+covariates$batch <- id_mostres$batch
+```
+
+
+## SP
+
+```{r}
+
+#DATA
+abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_specie.rds"))
+clr_abund<-readRDS("0_data_transformation/clr_species.rds")
+
+
+batch_result_table_sp <- data.frame()
+
+# Obtenir la matriu d'abundàncies i calcular els índexs 
+
+
+
+
+## ALPHA DIVERSITY
+abund <- t(otu_table(abund_rare))
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+
+
+
+## BETA DIVERSITY
+#calcul beta diversity - eucleadean distance
+
+
+clr_dist <- vegan::vegdist(clr_abund, method = "euclidean") 
+K_abund  <- Linear(clr_abund,cos.norm = F)
+
+
+
+  # Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates$batch, shannon = shannon_index, Chao = chao1_index)
+
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value
+
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value
+
+  
+# BETA DIVERSITY
+# permanova <- pairwise.perm.manova(clr_dist, factor(covariates$Sex),nperm=1000, p.method = "fdr")
+# p_value_permanova <- permanova$p.value
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates$batch) ,p.adjust.m = "fdr",permutations=9999) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+  
+  
+# SPEARMAN CORRELATION  
+  # Convertir la variable a numèrica
+  data$var_numeric <- as.numeric(factor(data$var))
+
+  # Calcular la correlació de Spearman per Shannon
+  spearman_result <- cor.test(data$var_numeric, data$shannon, method = "spearman")
+  correlation_spearman <- spearman_result$estimate
+  p_value_spearman <- spearman_result$p.value
+
+  
+# DF FINAL  
+  # Afegir els resultats al dataframe final
+  batch_result_table_sp <- data.frame(
+    Variable = "batch_sp",
+    pvalue_shannon = p_value_shannon,
+    pvalue_chao = p_value_chao,
+    pvalue_beta = p.value_adonis,
+    correlation_spearman = correlation_spearman,
+    p_value_spearman = p_value_spearman
+  )
+
+
+# Mostrar el dataframe resultant
+batch_result_table_sp
+
+
+```
+
+```{r}
+
+
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_pca.R")
+
+pca_sp <- kPCA(K_abund ,center=T, 
+               plot=1:2,title="clr-abundance PCA (Species)", 
+               y=factor(covariates$batch ),colors= c( "lightgrey" ,"#a39dbf"  ),ellipse=0.68)
+
+
+jpeg(paste0("figures/batch_PCA_sp.jpeg"),width=6,height=5,units="in",res=300)
+pca_sp$plot
+dev.off()
+
+
+```
+
+
+
+
+
+
+## genus
+
+```{r}
+
+#DATA
+abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_genus.rds"))
+clr_abund<-readRDS("0_data_transformation/clr_genus.rds")
+
+
+batch_result_table_genus <- data.frame()
+
+# Obtenir la matriu d'abundàncies i calcular els índexs 
+
+
+
+
+## ALPHA DIVERSITY
+abund <- t(otu_table(abund_rare))
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+
+
+
+## BETA DIVERSITY
+#calcul beta diversity - eucleadean distance
+
+
+clr_dist <- vegan::vegdist(clr_abund, method = "euclidean") 
+K_abund  <- Linear(clr_abund,cos.norm = F)
+
+
+
+  # Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates$batch, shannon = shannon_index, Chao = chao1_index)
+
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value
+
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value
+
+  
+# BETA DIVERSITY
+# permanova <- pairwise.perm.manova(clr_dist, factor(covariates$Sex),nperm=1000, p.method = "fdr")
+# p_value_permanova <- permanova$p.value
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates$batch) ,p.adjust.m = "fdr",permutations=9999) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+  
+  
+# SPEARMAN CORRELATION  
+  # Convertir la variable a numèrica
+  data$var_numeric <- as.numeric(factor(data$var))
+
+  # Calcular la correlació de Spearman per Shannon
+  spearman_result <- cor.test(data$var_numeric, data$shannon, method = "spearman")
+  correlation_spearman <- spearman_result$estimate
+  p_value_spearman <- spearman_result$p.value
+
+  
+# DF FINAL  
+  # Afegir els resultats al dataframe final
+  batch_result_table_genus <- data.frame(
+    Variable = "batch_gen",
+    pvalue_shannon = p_value_shannon,
+    pvalue_chao = p_value_chao,
+    pvalue_beta = p.value_adonis,
+    correlation_spearman = correlation_spearman,
+    p_value_spearman = p_value_spearman
+  )
+
+
+# Mostrar el dataframe resultant
+batch_result_table_genus
+
+
+
+```
+
+```{r}
+
+
+pca_sp <- kPCA(K_abund ,center=T, 
+               plot=1:2,title="clr-abundance PCA (Genus)", 
+               y=factor(covariates$batch ),colors= c( "lightgrey" ,"#a39dbf"  ),ellipse=0.68)
+
+
+
+
+jpeg(paste0("figures/batch_PCA_genus.jpeg"),width=6,height=5,units="in",res=300)
+pca_sp$plot
+dev.off()
+
+
+ pca_sp$plot
+```
+
+
+
+
+
+## family
+
+```{r}
+
+#DATA
+abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_family.rds"))
+clr_abund<-readRDS("0_data_transformation/clr_family.rds")
+
+
+batch_result_table_genus <- data.frame()
+
+# Obtenir la matriu d'abundàncies i calcular els índexs 
+
+
+
+
+## ALPHA DIVERSITY
+abund <- t(otu_table(abund_rare))
+
+abund <- t(otu_table(corrected_abundances))
+
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+
+
+
+## BETA DIVERSITY
+#calcul beta diversity - eucleadean distance
+
+
+clr_dist <- vegan::vegdist(clr_abund, method = "euclidean") 
+K_abund  <- Linear(clr_abund,cos.norm = F)
+
+
+
+  # Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates$batch, shannon = shannon_index, Chao = chao1_index)
+
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value
+
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value
+
+  
+# BETA DIVERSITY
+# permanova <- pairwise.perm.manova(clr_dist, factor(covariates$Sex),nperm=1000, p.method = "fdr")
+# p_value_permanova <- permanova$p.value
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates$batch) ,p.adjust.m = "fdr",permutations=9999) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+  
+  
+# SPEARMAN CORRELATION  
+  # Convertir la variable a numèrica
+  data$var_numeric <- as.numeric(factor(data$var))
+
+  # Calcular la correlació de Spearman per Shannon
+  spearman_result <- cor.test(data$var_numeric, data$shannon, method = "spearman")
+  correlation_spearman <- spearman_result$estimate
+  p_value_spearman <- spearman_result$p.value
+
+  
+# DF FINAL  
+  # Afegir els resultats al dataframe final
+  batch_result_table_family <- data.frame(
+    Variable = "batch_family",
+    pvalue_shannon = p_value_shannon,
+    pvalue_chao = p_value_chao,
+    pvalue_beta = p.value_adonis,
+    correlation_spearman = correlation_spearman,
+    p_value_spearman = p_value_spearman
+  )
+
+
+# Mostrar el dataframe resultant
+batch_result_table_family
+
+
+
+```
+
+
+```{r}
+
+
+pca_sp <- kPCA(K_abund ,center=T, 
+               plot=1:2,title="clr-abundance PCA (Family)", 
+               y=factor(covariates$batch ),colors= c( "lightgrey" ,"#a39dbf"  ),ellipse=0.68)
+
+
+
+
+jpeg(paste0("figures/batch_PCA_family.jpeg"),width=6,height=5,units="in",res=300)
+pca_sp$plot
+dev.off()
+
+
+ pca_sp$plot
+```
+
+## phylum
+
+```{r}
+
+#DATA
+abund_rare<-readRDS(paste0(data_dir,"ps_rarefied_GCAT_phylum.rds"))
+clr_abund<-readRDS("0_data_transformation/clr_phylum.rds")
+
+
+
+# Obtenir la matriu d'abundàncies i calcular els índexs 
+
+
+
+
+## ALPHA DIVERSITY
+abund <- t(otu_table(abund_rare))
+shannon_index <- diversity(abund, index = "shannon")
+chao1_index <- apply(round(abund), 1, fossil::chao1)
+
+
+
+## BETA DIVERSITY
+#calcul beta diversity - eucleadean distance
+
+
+clr_dist <- vegan::vegdist(clr_abund, method = "euclidean") 
+K_abund  <- Linear(clr_abund,cos.norm = F)
+
+
+
+  # Crear el dataframe temporal amb la variable actual
+  data <- data.frame(var = covariates$batch, shannon = shannon_index, Chao = chao1_index)
+
+  
+  
+# ALPHA DIVERSITY  
+  # Wilcoxon test per Shannon
+  wilcox_result_shan <- wilcox.test(shannon ~ var, data)
+  p_value_shannon <- wilcox_result_shan$p.value
+
+  # Wilcoxon test per Chao1
+  wilcox_result_chao <- wilcox.test(Chao ~ var, data)
+  p_value_chao <- wilcox_result_chao$p.value
+
+  
+# BETA DIVERSITY
+# permanova <- pairwise.perm.manova(clr_dist, factor(covariates$Sex),nperm=1000, p.method = "fdr")
+# p_value_permanova <- permanova$p.value
+
+res_adonis<-adonis2(clr_dist ~ factor(covariates$batch) ,p.adjust.m = "fdr",permutations=9999) 
+p.value_adonis <- res_adonis$`Pr(>F)`[1]
+  
+  
+# SPEARMAN CORRELATION  
+  # Convertir la variable a numèrica
+  data$var_numeric <- as.numeric(factor(data$var))
+
+  # Calcular la correlació de Spearman per Shannon
+  spearman_result <- cor.test(data$var_numeric, data$shannon, method = "spearman")
+  correlation_spearman <- spearman_result$estimate
+  p_value_spearman <- spearman_result$p.value
+
+  
+# DF FINAL  
+  # Afegir els resultats al dataframe final
+  batch_result_table_phylum <- data.frame(
+    Variable = "batch_phylum",
+    pvalue_shannon = p_value_shannon,
+    pvalue_chao = p_value_chao,
+    pvalue_beta = p.value_adonis,
+    correlation_spearman = correlation_spearman,
+    p_value_spearman = p_value_spearman
+  )
+
+
+# Mostrar el dataframe resultant
+batch_result_table_phylum
+
+
+
+```
+
+
+
+
+```{r}
+
+
+pca_sp <- kPCA(K_abund ,center=T, 
+               plot=1:2,title="clr-abundance PCA (Phylum)", 
+               y=factor(covariates$batch ),colors= c( "lightgrey" ,"#a39dbf"  ),ellipse=0.68)
+
+
+
+
+jpeg(paste0("figures/batch_PCA_phylum.jpeg"),width=6,height=5,units="in",res=300)
+pca_sp$plot
+dev.off()
+
+
+ pca_sp$plot
+```
+
+# MERGE
+
+```{r}
+batch_result_table_phylum
+batch_result_table_genus
+batch_result_table_phylum
+batch_result_table_sp
+
+batch_result_table <- rbind(batch_result_table_phylum,
+batch_result_table_genus,
+batch_result_table_family,
+batch_result_table_sp )
+
+
+saveRDS(batch_result_table, "table_result_diversity_batch.rds")
+
+batch_result_table <- readRDS("table_result_diversity_batch.rds")
+
+batch_result_table <- batch_result_table[,c(1:4)]
+  
+rownames(batch_result_table) <- NULL  
+  
+write.xlsx(batch_result_table, "figures/table_diversity_batch.xlsx")
+
+```

@@ -1,0 +1,796 @@
+---
+title: "3_correlation_heatmap"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+o ondemand 4.4.2
+
+*OBJECTIU:* 
+  - Veure quina importancia te cadascuna del top25 especies del helthy score en les variables que el formen. 
+  - Quines variables tenen mes pes?
+
+
+```{r include=FALSE}
+
+library(phyloseq)
+library(ggplot2)
+
+library(microViz)
+
+library(microbiome)
+library(openxlsx)
+
+library(ANCOMBC)
+
+library(mia)
+#library(ggpubr )
+
+
+#library(tidyr)
+library(dplyr)
+
+library(openxlsx)
+
+```
+
+
+#########################
+# 0 DATA PREPARATION
+#########################
+
+
+## a - Declaració de funcions
+
+```{r}
+#source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/normalization.R")
+
+```
+
+
+```{r}
+
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/5_healthy_mb")
+
+# colours
+customPal <- c("#aaa3c9", "#6658a3" , "#241c47","#E37E00FF","#1b9e77",  "salmon3","#d95f02","#D9AD29FF","#39692FFF" ,"#51151FFF","#eeeeee")
+
+
+colour <- c("#a39dbf","#D9AD29FF","salmon3"  )
+```
+
+
+
+## b - Càrrega de les dades  
+Modificar segons el que es vulgui mirar:
+
+
+
+
+
+```{r}
+# phyloseq object
+phyloseq_item <- readRDS("3_phyloseq_item.rds")
+
+
+# resultats ANCOMBC
+out_list <- readRDS("3_out_list_loop_0.rds")
+out_list$heatlhy_var
+
+
+
+# especies unhealthy - ordenat per coeficient
+
+ancom_true_unhealthy <- read.xlsx("figures/4_diff_abund_table_results_heltVSunhelt_filt.xlsx")
+ancom_true_unhealthy_top25 <- ancom_true_unhealthy[c(1:25),]
+
+# ordenar de manera global
+ancom_true_unhealthy_top25 <- ancom_true_unhealthy_top25[order(ancom_true_unhealthy_top25$heatlhy_var_beta_coef, decreasing = TRUE),]
+
+
+
+```
+
+
+
+
+## c - ANCOMBC -load results
+
+```{r}
+# aplicat a 2_differential_abundance - en loop
+
+```
+
+#############################
+# 1 PREP DADES TAULA
+#############################
+
+Preparacio taula resultats amb pvalue
+
+
+
+## a - extracció dades per a taula
+
+Extracció dades del loop (llistat)
+
+```{r}
+
+all_results <- list()
+
+out_list_sel <- out_list[!names(out_list) %in% c("heatlhy_var", "smoking_habit_rv", "heatlhy_score")]
+
+
+# Loop sobre cadascun dels elements de out_list
+for (var in names(out_list_sel)) {
+  
+  # Seleccionar l'output per a la variable actual
+  out <- out_list_sel[[var]]
+  
+  # Obtenir els valors globals
+  global_res <- out$res$diff_abn
+  
+  # p_value
+  p_value <- out$res$p_val
+  p_value$taxon <- rownames(p_value)
+  p_value <- p_value[, c(4, 1)]
+  p_value <- as.data.frame(p_value)
+  colnames(p_value) <- c("taxon", "pval")
+  
+  # p_value_aj
+  p_value_aj <- out$res$q_val
+  p_value_aj$taxon <- rownames(p_value_aj)
+  p_value_aj <- p_value_aj[, c(4, 1)]
+  p_value_aj <- as.data.frame(p_value_aj)
+  colnames(p_value_aj) <- c("taxon",  "qval")
+  
+  # beta_coef
+  beta_coef <- out$res$beta
+  beta_coef$taxon <- rownames(beta_coef)
+  beta_coef <- beta_coef[, c(4, 1)]
+  beta_coef <- as.data.frame(beta_coef)
+  colnames(beta_coef) <- c("taxon",  "beta_coef")
+  
+  # SE
+  se_aj <- out$res$se
+  se_aj$taxon <- rownames(se_aj)
+  se_aj <- se_aj[, c(4, 1)]
+  se_aj <- as.data.frame(se_aj)
+  colnames(se_aj) <- c("taxon",  "se")
+  
+  # Combinar els resultats per a la variable actual
+  ancom_res <- merge(p_value, p_value_aj, by = "taxon")
+  ancom_res <- merge(ancom_res, beta_coef, by = "taxon")
+  ancom_res <- merge(ancom_res, se_aj, by = "taxon")
+  
+  # Afegir el nom de l'espècie
+  ancom_res$sp <- gsub(".*;", "", ancom_res$taxon)
+  
+  # selecció sp unhealthy
+  ancom_true_sel <- ancom_res[ancom_res$taxon %in% ancom_true_unhealthy$taxon, ]
+ 
+  # -log(q value)*sign(lfc)
+  #ancom_true_sel$heatmap_coef <-  -log(ancom_true_sel[,3] )*sign(ancom_true_sel[,4])
+  
+  # var name
+   ancom_true_sel$factor <-paste0( var)
+  
+   # Guardar els resultats en una llista
+  all_results[[var]] <- ancom_true_sel
+}
+
+```
+
+
+
+```{r}
+# aplicar de manera manual per a (perque presenten mes de 2 grups):
+
+# "heatlhy_var", "smoking_habit_rv"
+
+# el seguent aplicat pels dos:
+
+  # Seleccionar l'output per a la variable actual
+  out <- out_list$smoking_habit_rv
+  var <- "smoking_habit_rv"
+  
+  # Obtenir els valors globals
+  global_res <- out$res$diff_abn
+  
+  # p_value
+  p_value <- out$res$p_val
+  p_value$taxon <- rownames(p_value)
+  p_value <- p_value[, c(5, 2)]
+  p_value <- as.data.frame(p_value)
+  colnames(p_value) <- c("taxon", "pval")
+  
+  # p_value_aj
+  p_value_aj <- out$res$q_val
+  p_value_aj$taxon <- rownames(p_value_aj)
+  p_value_aj <- p_value_aj[, c(5, 2)]
+  p_value_aj <- as.data.frame(p_value_aj)
+  colnames(p_value_aj) <- c("taxon",  "qval")
+  
+  # beta_coef
+  beta_coef <- out$res$beta
+  beta_coef$taxon <- rownames(beta_coef)
+  beta_coef <- beta_coef[, c(5, 2)]
+  beta_coef <- as.data.frame(beta_coef)
+  colnames(beta_coef) <- c("taxon",  "beta_coef")
+  
+  # SE
+  se_aj <- out$res$se
+  se_aj$taxon <- rownames(se_aj)
+  se_aj <- se_aj[, c(5, 2)]
+  se_aj <- as.data.frame(se_aj)
+  colnames(se_aj) <- c("taxon",  "se")
+  
+  # Combinar els resultats per a la variable actual
+  ancom_res <- merge(p_value, p_value_aj, by = "taxon")
+  ancom_res <- merge(ancom_res, beta_coef, by = "taxon")
+  ancom_res <- merge(ancom_res, se_aj, by = "taxon")
+  
+  # Afegir el nom de l'espècie
+  ancom_res$sp <- gsub(".*;", "", ancom_res$taxon)
+  
+  # selecció sp unhealthy
+  ancom_true_sel <- ancom_res[ancom_res$taxon %in% ancom_true_unhealthy$taxon, ]
+ 
+  # -log(q value)*sign(lfc)
+  #ancom_true_sel$heatmap_coef <-  -log(ancom_true_sel[,3] )*sign(ancom_true_sel[,4])
+  
+  # var name
+   ancom_true_sel$factor <-paste0( var)
+  
+   # Guardar els resultats en una llista
+  all_results[[var]] <- ancom_true_sel
+  
+
+
+
+
+
+```
+
+
+
+
+
+```{r}
+# UNir resultats
+
+
+# Combinar tots els resultats en un únic dataframe
+
+resultat <- bind_rows(all_results)
+
+
+# ordenar
+colnames(resultat)
+resultat <- resultat[,c(7,1, 2:5)]
+
+
+
+
+# reanomenar factors:
+################## estic per aqui
+
+
+
+# guardar
+write.xlsx(resultat, "3_table_all_results.xlsx")
+resultat <- read.xlsx("3_table_all_results.xlsx")
+
+# select qval
+
+resultat_sel <- resultat[resultat$qval < 0.05,]
+write.xlsx(resultat_sel, "3_table_all_qval_sig_results.xlsx")
+
+resultat_sel
+```
+
+
+
+
+
+
+
+```{r}
+# ordenar
+
+
+
+```
+
+
+#############################
+# 2 HEATMAP
+#############################
+
+
+
+## a - extracció dades per a heatmap
+
+Extracció dades del loop (llistat)
+
+```{r}
+
+coef_results <- list()
+
+
+# Loop sobre cadascun dels elements de out_list
+for (var in names(out_list)) {
+  
+  # Seleccionar l'output per a la variable actual
+  out <- out_list[[var]]
+  
+  # Obtenir els valors globals
+  global_res <- out$res$diff_abn
+  
+  # p_value
+  p_value <- out$res$p_val
+  p_value$taxon <- rownames(p_value)
+  p_value <- p_value[, c(4, 1)]
+  p_value <- as.data.frame(p_value)
+  colnames(p_value) <- c("taxon", paste0(var, "_pval"))
+  
+  # p_value_aj
+  p_value_aj <- out$res$q_val
+  p_value_aj$taxon <- rownames(p_value_aj)
+  p_value_aj <- p_value_aj[, c(4, 1)]
+  p_value_aj <- as.data.frame(p_value_aj)
+  colnames(p_value_aj) <- c("taxon", paste0(var, "_qval"))
+  
+  # beta_coef
+  beta_coef <- out$res$beta
+  beta_coef$taxon <- rownames(beta_coef)
+  beta_coef <- beta_coef[, c(4, 1)]
+  beta_coef <- as.data.frame(beta_coef)
+  colnames(beta_coef) <- c("taxon", paste0(var, "_beta_coef"))
+  
+  # SE
+  se_aj <- out$res$se
+  se_aj$taxon <- rownames(se_aj)
+  se_aj <- se_aj[, c(4, 1)]
+  se_aj <- as.data.frame(se_aj)
+  colnames(se_aj) <- c("taxon", paste0(var, "_se"))
+  
+  # Combinar els resultats per a la variable actual
+  ancom_res <- merge(p_value, p_value_aj, by = "taxon")
+  ancom_res <- merge(ancom_res, beta_coef, by = "taxon")
+  ancom_res <- merge(ancom_res, se_aj, by = "taxon")
+  
+  # Afegir el nom de l'espècie
+  ancom_res$sp <- gsub(".*;", "", ancom_res$taxon)
+  
+  # selecció sp unhealthy
+  ancom_true_sel <- ancom_res[ancom_res$taxon %in% ancom_true_unhealthy$taxon, ]
+ 
+  # -log(q value)*sign(lfc)
+  heatmap_coef <- -log(ancom_true_sel[,3] )*sign(ancom_true_sel[,4])
+    # Afegir el resultat com a nova columna al dataframe
+  coef_col_name <- paste0("heatmap_coef_", var)
+  ancom_true_sel[[coef_col_name]] <- heatmap_coef
+  
+  
+  # select dades a plotejar
+  colnames(ancom_true_sel)
+  ancom_true_sel_coef <- ancom_true_sel[,c(6,4)]
+  
+  #rownames(ancom_true_sel_25) <- ancom_true_sel_25$sp
+  #ancom_true_sel_25$sp <- NULL
+  
+  
+  # Guardar els resultats en una llista
+  coef_results[[var]] <- ancom_true_sel_coef
+}
+
+```
+
+
+
+```{r}
+# aplicar de manera manual per a (perque presenten mes de 2 grups):
+
+      ## heatlhy_var
+      ## smoking
+
+coef_results$heatlhy_var <- NULL
+coef_results$smoking_habit_rv <- NULL
+
+# el seguent aplicat pels dos:
+
+  # Seleccionar l'output per a la variable actual
+  out <- out_list$smoking_habit_rv
+  var <- "smoking_habit_rv"
+  
+  # Obtenir els valors globals
+  global_res <- out$res$diff_abn
+  
+  # p_value
+  p_value <- out$res$p_val
+  p_value$taxon <- rownames(p_value)
+  p_value <- p_value[, c(5, 2)]
+  p_value <- as.data.frame(p_value)
+  colnames(p_value) <- c("taxon", paste0(var, "_pval"))
+  
+  # p_value_aj
+  p_value_aj <- out$res$q_val
+  p_value_aj$taxon <- rownames(p_value_aj)
+  p_value_aj <- p_value_aj[, c(5, 2)]
+  p_value_aj <- as.data.frame(p_value_aj)
+  colnames(p_value_aj) <- c("taxon", paste0(var, "_qval"))
+  
+  # beta_coef
+  beta_coef <- out$res$beta
+  beta_coef$taxon <- rownames(beta_coef)
+  beta_coef <- beta_coef[, c(5, 2)]
+  beta_coef <- as.data.frame(beta_coef)
+  colnames(beta_coef) <- c("taxon", paste0(var, "_beta_coef"))
+  
+  
+  # SE
+  se_aj <- out$res$se
+  se_aj$taxon <- rownames(se_aj)
+  se_aj <- se_aj[, c(5, 2)]
+  se_aj <- as.data.frame(se_aj)
+  colnames(se_aj) <- c("taxon", paste0(var, "_se"))
+  
+  # Combinar els resultats per a la variable actual
+  ancom_res <- merge(p_value, p_value_aj, by = "taxon")
+  ancom_res <- merge(ancom_res, beta_coef, by = "taxon")
+  ancom_res <- merge(ancom_res, se_aj, by = "taxon")
+  
+  # Afegir el nom de l'espècie
+  ancom_res$sp <- gsub(".*;", "", ancom_res$taxon)
+  
+  
+  #ancom_res$heatlhy_score_ancom <- global_res[,1]
+  
+  
+  # selecció sp unhealthy
+  ancom_true_sel <- ancom_res[ancom_res$taxon %in% ancom_true_unhealthy$taxon, ]
+ 
+  # -log(q value)*sign(lfc)
+  heatmap_coef <- -log(ancom_true_sel[,3] )*sign(ancom_true_sel[,4])
+    # Afegir el resultat com a nova columna al dataframe
+  coef_col_name <- paste0("heatmap_coef_", var)
+  ancom_true_sel[[coef_col_name]] <- heatmap_coef
+  
+  
+  # select dades a plotejar
+  colnames(ancom_true_sel)
+  ancom_true_sel_coef <- ancom_true_sel[,c(6,4)]
+  
+  #rownames(ancom_true_sel_25) <- ancom_true_sel_25$sp
+  #ancom_true_sel_25$sp <- NULL
+  
+  
+  # Guardar els resultats en una llista
+  coef_results[[var]] <- ancom_true_sel_coef
+  
+  # Idem pero per pvalue
+
+
+
+
+
+
+```
+
+
+
+
+
+```{r}
+# UNir resultats
+
+
+# Combinar tots els resultats en un únic dataframe
+final_results <- Reduce(function(x, y) merge(x, y, by = "sp", all = TRUE), coef_results)
+
+# Afegir els noms de les espècies com a rownames
+rownames(final_results) <- final_results$sp
+final_results$sp <- NULL
+
+# Mostra el dataframe final
+head(final_results)
+
+
+
+# canviar colnames:
+
+colnames(final_results) <- c( "Diabetes"       ,        "Cardiobascular disease", "Digestive disease"   ,  
+  "Autoimmune diseases" ,   "Respiratory diseases" ,  "Adenoma polyp"  ,       
+  "Cancer"  ,               "HTA"       ,             "Hypercholesterolemia"  ,
+ "BMI"           ,            "Physical activity / week" ,       "Mediterranean diet week",       
+ "Alcohol habit"      ,         "Fibroadenoma"   ,        "Breast cyst",           
+ "Breast other"      ,        "Heatlhy score"  ,           "Heatlhy var"  ,            
+ "Smoking habit"   )
+
+
+
+```
+
+
+
+
+
+
+
+```{r}
+# ordenar
+
+saveRDS(final_results, "3_final_results_heatmap.rds")
+
+```
+
+## b - matriu pvalues
+
+Extracció dades del loop (llistat)
+
+```{r}
+
+qval_results <- list()
+
+
+# Loop sobre cadascun dels elements de out_list
+for (var in names(out_list)) {
+  
+  # Seleccionar l'output per a la variable actual
+  out <- out_list[[var]]
+  
+  # Obtenir els valors globals
+  global_res <- out$res$diff_abn
+  
+  # p_value_aj
+  p_value_aj <- out$res$q_val
+  p_value_aj$taxon <- rownames(p_value_aj)
+  p_value_aj <- p_value_aj[, c(4, 1)]
+  p_value_aj <- as.data.frame(p_value_aj)
+  colnames(p_value_aj) <- c("taxon", paste0(var, "_qval"))
+  
+  
+  
+ 
+  # Combinar els resultats per a la variable actual
+  ancom_res <- p_value_aj
+  
+  
+  # selecció sp unhealthy
+  ancom_true_sel <- ancom_res[ancom_res$taxon %in% ancom_true_unhealthy$taxon, ]
+ 
+  
+  # Guardar els resultats en una llista
+  qval_results[[var]] <- ancom_true_sel
+}
+
+```
+
+
+
+```{r}
+# aplicar de manera manual per a (perque presenten mes de 2 grups):
+
+      ## heatlhy_var
+      ## smoking
+
+qval_results$heatlhy_var <- NULL
+qval_results$smoking_habit_rv <- NULL
+
+# el seguent aplicat pels dos:
+
+  # Seleccionar l'output per a la variable actual
+  out <- out_list$smoking_habit_rv
+  var <- "smoking_habit_rv"
+  
+  # Obtenir els valors globals
+  global_res <- out$res$diff_abn
+  
+  # p_value_aj
+  p_value_aj <- out$res$q_val
+  p_value_aj$taxon <- rownames(p_value_aj)
+  p_value_aj <- p_value_aj[, c(5, 2)]
+  p_value_aj <- as.data.frame(p_value_aj)
+  colnames(p_value_aj) <- c("taxon", paste0(var, "_qval"))
+  
+  # Combinar els resultats per a la variable actual
+  ancom_res <- p_value_aj
+  
+  
+  # selecció sp unhealthy
+  ancom_true_sel <- ancom_res[ancom_res$taxon %in% ancom_true_unhealthy$taxon, ]
+ 
+  
+  # Guardar els resultats en una llista
+  qval_results[[var]] <- ancom_true_sel
+
+
+
+
+
+```
+
+
+
+
+
+```{r}
+# UNir resultats
+
+
+# Combinar tots els resultats en un únic dataframe
+final_results_qval <- Reduce(function(x, y) merge(x, y, by = "taxon", all = TRUE), qval_results)
+
+# Afegir els noms de les espècies com a rownames
+rownames(final_results_qval) <- final_results_qval$taxon
+final_results_qval$taxon <- NULL
+
+# Mostra el dataframe final
+head(final_results_qval)
+
+
+
+# canviar colnames:
+
+colnames(final_results_qval) <- c( "Diabetes"       ,        "Cardiobascular disease", "Digestive disease"   ,  
+  "Autoimmune diseases" ,   "Respiratory diseases" ,  "Adenoma polyp"  ,       
+  "Cancer"  ,               "HTA"       ,             "Hypercholesterolemia"  ,
+ "BMI"           ,            "Physical activity / week" ,       "Mediterranean diet week",       
+ "Alcohol habit"      ,         "Fibroadenoma"   ,        "Breast cyst",           
+ "Breast other"      ,        "Heatlhy score"  ,           "Heatlhy var"  ,            
+ "Smoking habit"   )
+
+
+
+```
+
+
+
+
+
+
+
+```{r}
+# ordenar
+
+saveRDS(final_results_qval, "3_final_results_qval_heatmap.rds")
+
+final_results_qval <- readRDS("3_final_results_qval_heatmap.rds")
+
+
+
+# Selecionar i ordenar segons healthy barplot top25
+
+  final_results_qval <- final_results_qval[match(ancom_true_unhealthy_top25$taxon, rownames(final_results_qval)),]
+
+ 
+final_results_qval$`Heatlhy score` <- NULL
+final_results_qval <- final_results_qval[,c(17,1:16,18)]
+final_results_qval
+
+
+```
+
+```{r}
+# matriu estrelles
+
+identical(colnames(final_results), colnames(final_results_qval))
+
+identical(rownames(final_results), rownames(final_results_qval))
+
+
+
+final_results_qval
+
+
+# Substituir valors < 0.05 per "*", altres queden buits
+matrix_transformat <- apply(final_results_qval, c(1, 2), function(x) ifelse(x < 0.05, "*", ""))
+
+
+
+```
+
+
+
+## c - Heatmap
+
+```{r}
+final_results <- readRDS("3_final_results_heatmap.rds")
+
+
+
+# Selecionar i ordenar segons healthy barplot top25
+
+  final_results <- final_results[match(ancom_true_unhealthy_top25$taxon, rownames(final_results)),]
+
+  # final_results <- final_results[final_results$taxon %in% ancom_true_unhealthy_top25$taxon, ]
+  # final_results <- final_results[match(ancom_true_unhealthy_top25$taxon, final_results$taxon),]
+
+  
+  
+final_results$`Heatlhy score` <- NULL
+final_results <- final_results[,c(17,1:16,18)]
+
+
+
+# escalar:
+# Escalar les columnes dels coeficients
+# scaled_df <- as.data.frame(final_results)
+# scaled_df <- scale(scaled_df, scale = T, center = T )  # Escala les dades
+
+
+summary(final_results)
+summary(scaled_df)
+```
+
+
+```{r}
+# significance
+
+significance_matrix <- matrix(sample(c(TRUE, FALSE), 25, replace = TRUE), nrow = 5, ncol = 5)
+
+
+matriu_zeros <- matrix("FALSE", nrow = 25, ncol = 18)
+
+
+resultat
+
+dim(final_results)
+```
+
+
+```{r, fig.height=5, fig.width=5}
+library(pheatmap)
+library(RColorBrewer)
+
+my_colors <-  brewer.pal(10, 'RdBu')
+my_colors <- c("#a39dbf", "#FFFFFF", "salmon3") # Vermell, blanc, blau
+custom_palette <- colorRampPalette(my_colors)
+generated_colors <- custom_palette(10) # Generar 10 colors
+ border_color = 'grey93'
+
+
+ 
+ title<- "Heatmap"
+
+## HEATMAP
+ 
+colnames(scaled_df)
+png(paste0("figures/3_heatmap_coeficients.png"),res=300,width=2000,height=1500) 
+ pheatmap(final_results, 
+         cellwidth = 10,
+         cellheight = 10,
+         fontsize = 9,
+         cluster_rows = F, 
+         cluster_cols = F, # set to FALSE if you want to remove the dendograms
+         main = title,
+         clustering_distance_cols = 'euclidean',
+         clustering_distance_rows = 'euclidean',
+         cutree_cols = 1,
+         fontsize_number = 7,
+         number_color = "black",
+         border_color = border_color,
+         treeheight_row = 0,
+         treeheight_col = 0,
+         #clustering_method = 'complete',
+         col = generated_colors,
+         display_numbers = matrix_transformat, # Mostrar només estrelles
+         #annotation_col = ann_df,
+         #annotation_colors = ann_colors,
+         scale = "column",
+         
+         angle_col = 45 # Canvia aquest valor segons calgui
+)
+
+
+
+dev.off()
+
+```

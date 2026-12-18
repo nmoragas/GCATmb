@@ -1,0 +1,370 @@
+---
+title: "MARATO - GMHI_score "
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+
+
+
+
+Predicció de l'estat de salut de les mostres segons l'index GMHI
+
+
+```{r include=FALSE}
+
+
+library(phyloseq)
+library(ggplot2)
+
+
+```
+
+
+
+
+# 1 Càrrega de les dades  
+
+
+Modificar segons el que es vulgui mirar:
+
+
+```{r}
+phy_gcat  <- readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC_net.rds")
+
+
+
+# selecció mostres sanes (no cancer, no comorbiditats)
+sample_data <- sample_data(phy_gcat)
+
+```
+
+
+
+
+
+
+# 2 GMHI - GCAT healthy
+
+
+## 3.1 calcul
+
+```{r}
+
+# This script shows how to calculate the Gut Microbiome Health Index (GMHI) of a MetaPhlAn2 species-level abundance profile, as demonstrated in Gupta et. al (Nature Communications, 2020)
+# Author: Vinod K. Gupta, PhD
+
+#Functions---------------------------------------------
+parse_species_list <- function(species_file){
+	species_list <- scan(species_file, what="", sep="\n")
+	return (species_list)
+}
+
+
+#I/O---------------------------------------------------
+species_relative_abundance_file <- "./species_relative_abundances.csv"
+MH_species_file <- "./MH_species.txt"
+MN_species_file <- "./MN_species.txt"
+output_file = 'GMHI_output.csv'
+#------------------------------------------------------
+
+
+# Overall Steps
+# Step-1: Run MetaPhlAn2 on a stool metagenome using '--tax_lev s' argument.
+# Step-2: Merge outputs using 'merge_metaphlan_tables.py' script provided in the MetaPhlAn2 pipeline (see MetaPhlAn2's online tutorial).
+# Step-3: Make sure of the following: The merged species' relative abundance profile should be arranged as shown in 'species_relative_abundances.csv'. Accordingly, the first column should contain names of the species-level clades (i.e., taxonomic names with 's__' flag). Subsequent columns should contain the species' relative abundances corresponding to each metagenome sample.
+# Step-4: Save input data from Step-3 as a '.csv' file, and run the following script to calculate GMHI for each stool metagenome. GMHI values for each sample in 'species_relative_abundances.csv' are shown in 'GMHI_output.csv'.
+
+# Pre-processing data matrix of species' relative abundances:
+# species_profile_1: Result after removing unclassified and virus species
+# species_profile_2: Result after transposing species_profile_1
+# species_profile_3: Re-normalization of species' relative abundances after removing unclassified and virus species
+
+```
+
+
+
+```{r}
+MH_species_file <- "./MH_species.txt"
+MN_species_file <- "./MN_species.txt"
+
+# taula abundancia, files especies, columnes mostres
+otu_table_gcat <- as.data.frame(otu_table((phy_gcat)))
+```
+
+
+
+```{r}
+
+species_profile <- otu_table_gcat
+
+
+
+library(tidyverse)
+tmp1 <- data.frame(t(species_profile),check.rows = F,check.names = F) # transposing data matrix
+species_profile_1 <- tmp1 %>% select(-contains(c("unclassified","virus")))
+species_profile_2 <- data.frame(t(species_profile_1),check.rows = F,check.names = F)
+species_profile_3 <- sweep(species_profile_2,2,colSums(species_profile_2),`/`)
+species_profile_3[species_profile_3 < 0.00001] <- 0
+
+MH_species <- parse_species_list(MH_species_file) # Health-prevalent species (7 in total)
+MN_species <- parse_species_list(MN_species_file) # Health-scarce species (43 in total)
+
+
+
+
+
+
+```
+
+
+```{r}
+# selecionar nome snom sp a les rownam
+rownames(species_profile_3) <- paste0("s__", sapply(strsplit(rownames(species_profile_3), ";"), function(x) tail(x, 1)))
+
+
+
+
+
+# comprovacio especies MH_species
+table(row.names(species_profile_3) %in% MH_species)
+# FALSE  TRUE 
+#  4513     5 
+ 
+# en falten 2
+MH_species[!MH_species %in% row.names(species_profile_3)]
+#[1] "s__Bacteroidales_bacterium_ph8"         "s__Lachnospiraceae_bacterium_8_1_57FAA"
+
+grep("s__Bacteroidales_bacterium", row.names(species_profile_3))
+
+species_profile_3[grep("Lachnospiraceae", rownames(species_profile_3)), ]
+
+
+
+
+# VEURE SINONIMS A :
+# - https://www.ncbi.nlm.nih.gov/Taxonomy/Browser/wwwtax.cgi?mode=Info&id=33035&lvl=3&lin=f&keep=1&srchmode=1&unlock
+# - 
+```
+
+
+
+
+
+```{r}
+
+
+table(row.names(species_profile_3) %in% MN_species)
+ # FALSE  TRUE 
+ #  4499    19 
+
+
+MN_species[!MN_species %in% row.names(species_profile_3)]
+# "s__Atopobium_parvulum"  -> s__Lancefieldella_parvula
+rownames(species_profile_3)[rownames(species_profile_3) == "s__Lancefieldella_parvula"] <- "s__Atopobium_parvulum"
+
+# "s__Blautia_producta"     -Z no                          
+# "s__candidate_division_TM7_single_cell_isolate_TM7c"  -> TM7, - Candidatus Saccharibacteria - NO
+# "s__Clostridiales_bacterium_1_7_47FAA"  -> no             
+
+# "s__Clostridium_asparagiforme"   - > s__Enterocloster_asparagiformis    
+rownames(species_profile_3)[rownames(species_profile_3) == "s__Enterocloster_asparagiformis"] <- "s__Clostridium_asparagiforme"
+
+# "s__Clostridium_bolteae"          -> s__Enterocloster_bolteae     
+rownames(species_profile_3)[rownames(species_profile_3) == "s__Enterocloster_bolteae"] <- "s__Clostridium_bolteae"
+
+# "s__Clostridium_citroniae"             -> s__Enterocloster_citroniae              
+rownames(species_profile_3)[rownames(species_profile_3) == "s__Enterocloster_citroniae"] <- "s__Clostridium_citroniae"
+
+# "s__Clostridium_clostridioforme"   -> s__Enterocloster_clostridioformis     
+rownames(species_profile_3)[rownames(species_profile_3) == "s__Enterocloster_clostridioformis"] <- "s__Clostridium_clostridioforme"
+
+# "s__Clostridium_hathewayi"         -Z s__Hungatella_A_hathewayi_A   
+rownames(species_profile_3)[rownames(species_profile_3) == "s__Hungatella_A_hathewayi_A"] <- "s__Clostridium_hathewayi"
+
+# "s__Clostridium_nexile"         -> NO                         
+
+# "s__Clostridium_ramosum"         -Z s__Erysipelatoclostridium_ramosum   
+rownames(species_profile_3)[rownames(species_profile_3) == "s__Erysipelatoclostridium_ramosum"] <- "s__Clostridium_ramosum"
+
+# "s__Clostridium_symbiosum"         -> NO                 
+# "s__Erysipelotrichaceae_bacterium_2_2_44A"  -> NO        
+# "s__Lachnospiraceae_bacterium_1_4_56FAA"            
+# "s__Lachnospiraceae_bacterium_2_1_58FAA"            
+# "s__Lachnospiraceae_bacterium_3_1_57FAA_CT1"        
+# "s__Lachnospiraceae_bacterium_5_1_57FAA"            
+# "s__Lachnospiraceae_bacterium_9_1_43BFAA"    
+
+# "s__Lactobacillus_salivarius"       -Z s__Ligilactobacillus_salivarius 
+rownames(species_profile_3)[rownames(species_profile_3) == "s__Ligilactobacillus_salivarius"] <- "s__Lactobacillus_salivarius"
+
+# "s__Ruminococcaceae_bacterium_D16"  - > NO     
+
+# "s__Ruminococcus_gnavus"   -> s__Ruminococcus_B_gnavus   
+rownames(species_profile_3)[rownames(species_profile_3) == "s__Ruminococcus_B_gnavus"] <- "s__Ruminococcus_gnavus"
+
+# "s__Solobacterium_moorei"   -> s__Bulleidia_moorei   
+rownames(species_profile_3)[rownames(species_profile_3) == "s__Bulleidia_moorei"] <- "s__Solobacterium_moorei"
+
+
+# "s__Streptococcus_australis"  -> NO                
+
+# "s__Streptococcus_infantis"           -> s__Streptococcus_infantis_I    
+rownames(species_profile_3)[rownames(species_profile_3) == "s__Streptococcus_infantis_I"] <- "s__Streptococcus_infantis"
+
+# "s__Streptococcus_mitis_oralis_pneumoniae"    -> nO      
+# "s__Streptococcus_sanguinis"               -> s__Streptococcus_sanguinis_H
+rownames(species_profile_3)[rownames(species_profile_3) == "s__Streptococcus_sanguinis_H"] <- "s__Streptococcus_sanguinis"
+
+
+# "s__Subdoligranulum_sp_4_3_54A2FAA"    -Z NO             
+# "s__Subdoligranulum_variabile"   -> NO
+
+
+species_profile_3[grep("Lancefieldella", rownames(species_profile_3)), ]
+
+
+
+table(row.names(species_profile_3) %in% MN_species)
+ # FALSE  TRUE 
+ # 4573    27 
+
+```
+
+```{r}
+# Extracting Health-prevalent species present in metagenome
+# Extracting Health-scarce species present in metagenome
+MH_species_metagenome <- species_profile_3[row.names(species_profile_3) %in% MH_species, ]
+MN_species_metagenome <- species_profile_3[row.names(species_profile_3) %in% MN_species, ]
+
+
+# Diversity among Health-prevalent species
+# Diversity among Health-scarce species
+alpha <- function(x){sum((log(x[x>0]))*(x[x>0]))*(-1)}
+MH_shannon <- apply((MH_species_metagenome), 2, alpha) 
+MN_shannon <- apply((MN_species_metagenome), 2, alpha) 
+
+# Richness of Health-prevalent species
+# Richness of Health-scarce species
+R_MH <- apply(MH_species_metagenome, 2, function(i) (sum(i > 0))) 
+R_MN <- apply(MN_species_metagenome, 2, function(i) (sum(i > 0)))
+
+
+# Median RMH from 1% of the top-ranked samples (see Methods)
+# Median RMN from 1% of the bottom-ranked samples (see Methods)
+MH_prime <- 7
+MN_prime <- 31
+
+
+# Collective abundance of Health-prevalent species
+# Collective abundance of Health-scarce species
+psi_MH <- ((R_MH/MH_prime)*MH_shannon) 
+psi_MN <- ((R_MN/MN_prime)*MN_shannon)
+
+GMHI <- data.frame(log10((psi_MH+0.00001)/(psi_MN+0.00001))) # 0.00001 added to avoid having the denominator as 0
+colnames(GMHI) <- c("GMHI")
+
+if (file.exists(output_file)){
+	file.remove(output_file)
+}
+#write.csv(GMHI, file=output_file) # Saving GMHI results as 'GMHI_output.csv'. User should change the path to the appropriate directory.
+
+# End
+
+saveRDS(GMHI, "GMHI_score_inGCAT.rds")
+```
+
+
+####################################### a borrar
+## 3.2 PLOT
+
+
+### healthy - no healthy
+
+
+
+```{r}
+library(ggpubr)
+
+compare_means(GMHI ~ group,  data.frame(GMHI= samples_metadata$GMHI,group=samples_metadata$Cluster_aju ))
+my_comparisons <- list(  c("1", "2"), c("1", "3"), c("2", "3") )
+samples_metadata$Cluster_aju <- factor(samples_metadata$Cluster_aju, levels = c("1", "2", "3"))
+
+jpeg(paste0("figures/GMHI_cluster.jpeg"),width=5,height=5,units="in",res=300)
+ggboxplot(samples_metadata, x = "Cluster_aju", y = "GMHI",
+          color = "Cluster_aju", palette =  c("#a39dbf","#D9AD29FF","salmon3"  ),
+          title = "GMHI - Cluster")+
+   labs(x = "Cluster", y = "Gut Microbiome Health Index (GMHI)") +
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 4)   +
+  #scale_x_discrete(labels = c("asymptomatic/mild disease" = "asymptomatic/mild", "moderate_disease" = "moderate", "severe_disease" = "severe")) +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5)) 
+dev.off()
+```
+
+
+# 4 unio GCAT - MARATO
+
+
+```{r}
+
+
+GCAT_healthy_GMHI <- samples_metadata[samples_metadata$healthy == "Yes",]
+GCAT_healthy_GMHI <- GCAT_healthy_GMHI[,c(1,161)]
+GCAT_healthy_GMHI$grup <- "Healthy"
+
+
+
+marato_GMHI <- readRDS( "metadata_GMHI.rds")
+
+marato_GMHI_Sel <- marato_GMHI[marato_GMHI$tipus_kit == "id_kit_basal",]
+marato_GMHI_Sel <- marato_GMHI_Sel[,c(1,6,  70)]
+
+
+colnames(marato_GMHI_Sel) <- c("ID", "grup", "GMHI")
+
+
+data_merge <- rbind(GCAT_healthy_GMHI, marato_GMHI_Sel)
+
+```
+
+
+
+
+```{r}
+
+compare_means(GMHI ~ grup,  data.frame(GMHI= data_merge$GMHI,grup=data_merge$grup))
+my_comparisons <- list(  c("CONTROL", "CASE"), c("CONTROL", "Healthy") , c("CASE", "Healthy") )
+
+
+data_merge$grup <- factor(data_merge$grup, levels = c("Healthy","CONTROL", "CASE"))
+
+jpeg(paste0("figures/GMHI - GCAT_MARTAO_healthy_CASE vs CONTROL.jpeg"),width=5,height=5,units="in",res=300)
+ggboxplot(data_merge, x = "grup", y = "GMHI",
+          color = "grup", palette =  c( "lightblue4" ,"darkslategrey" , "salmon4",   "lightcoral"  ),
+          title = "GMHI - Healthy vs CASE vs CONTROL")+
+   labs(x = "Grup (Cohort)", y = "Gut Microbiome Health Index (GMHI)") +
+  stat_compare_means(comparisons = my_comparisons)+ # Add pairwise comparisons p-value
+  stat_compare_means(label.y = 5)   +
+  #scale_x_discrete(labels = c("asymptomatic/mild disease" = "asymptomatic/mild", "moderate_disease" = "moderate", "severe_disease" = "severe")) +
+  theme(axis.text.x = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix X
+        axis.text.y = element_text(size = 15),  # Mida de lletra de les etiquetes de l'eix Y
+        axis.title = element_text(size = 15),   # Mida de lletra dels títols dels eixos
+        plot.title = element_text(hjust = 0),   # Mida de lletra del títol del gràfic
+        legend.position = "none",
+        axis.line = element_line(color = "black", size = 0.5)) 
+dev.off()
+```
+
+
+

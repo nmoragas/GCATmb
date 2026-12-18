@@ -1,0 +1,88 @@
+---
+title: "1_clusters"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+R studi -> ondemand
+
+
+```{r include=FALSE}
+
+
+library(phyloseq)
+```
+
+
+
+
+
+
+################################
+# 0 Càrrega de les dades  
+################################
+
+```{r}
+
+# METADATA
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC.rds")
+
+data_sample <- sample_data(phylo)
+data_sample <- as.data.frame(data_sample)
+
+
+# generar llistat a bash: find . -maxdepth 1 -type f -name "*genefamilies.tsv" > /mnt/nas-0/hydra/ubs/shared/projects/microbiome/GCATmb/7_humann3_functionality/mostres_humann_fet.txt
+
+
+mostresfetes <- read.table("mostres_humann_fet.txt")
+```
+
+
+```{r}
+
+# fer llistat mostres fetes:
+
+mostresfetes$net <- gsub("^\\./", "", mostresfetes$V1)         # treu ./ inicial
+mostresfetes$net <- gsub("_.*$", "", mostresfetes$net)    # treu primer _ i la resta
+mostresfetes$net <- sub("[A-Za-z]$", "", mostresfetes$net)
+
+# genefamilies.tsv 
+
+
+```
+
+
+
+```{r}
+# comparar llistats
+
+table(rownames(data_sample) %in% mostresfetes$net )
+
+# FALSE  TRUE 
+#     7  1293 
+
+
+# quines no:
+
+data_sample[!rownames(data_sample) %in% mostresfetes$net,] # -> guardat a llistat.txt
+
+
+```
+
+```{r}
+
+# de aquestes quantes son les finals de la cohort utilitzades?
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC_net.rds")
+
+data_sample <- sample_data(phylo)
+data_sample <- as.data.frame(data_sample)
+
+
+table(rownames(data_sample) %in% mostresfetes$net ) # totes son faltants
+```
+

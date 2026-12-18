@@ -1,0 +1,198 @@
+---
+title: "5 estudi n reads"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+
+
+
+```{r}
+library(phyloseq)
+library(phyloseqCompanion)
+library(dplyr)
+
+
+#options(scipen = 999) # Establir opcions per desactivar la notació científica
+
+setwd("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/")
+
+
+```
+
+
+
+
+# 0_load_data
+
+```{r}
+ps_gcat_specie<-readRDS("GCAT_phyloseqobject_1300.rds")
+```
+
+
+
+# 1_reads totals
+
+```{r}
+# reads totals per mostra es poden obtenir amb la funció sample_sums()
+
+# summarize:
+summarize_phyloseq(ps_gcat_specie)
+## Min. number of reads = 896950.6941145"
+## Max. number of reads = 10118736.527633"
+
+
+```
+
+
+## a conjunt
+
+```{r}
+
+# NUmero de reads per mostra
+summary(sample_sums(ps_gcat_specie))
+
+
+sort(taxa_sums(ps_gcat_specie), TRUE)
+
+
+readsumsdf = data.frame(nreads = sort(taxa_sums(ps_gcat_specie), TRUE), sorted = 1:ntaxa(ps_gcat_specie), 
+                        type = "Species")
+
+readsumsdf = rbind(readsumsdf, data.frame(nreads = sort(sample_sums(ps_gcat_specie), 
+                                                        TRUE), sorted = 1:nsamples(ps_gcat_specie), type = "SampleID"))
+
+
+ggplot(readsumsdf, aes(x = sorted, y = nreads)) + 
+  geom_bar(stat = "identity",  color = "grey", alpha = 0.7) + 
+  scale_y_log10() + 
+  facet_wrap(~type, 1, scales = "free") +
+  labs(title = "Total number of reads")+
+  theme_classic()
+
+
+
+ggsave("GCAT_number_of_reads.jpeg", width = 8, height = 5.5, units = 'in', dpi = 300)
+```
+
+
+## b by especie
+
+```{r}
+
+# Per especie - SampleID 
+readsum_sp <- readsumsdf[readsumsdf$type == "Species", ]
+dim(readsum_sp) # 4518 
+
+summary(readsum_sp$nreads)
+# Min.   1st Qu.    Median      Mean   3rd Qu.      Max. 
+#  0     19371    136638   1859411    656849   419921743 
+#0.4038130
+
+readsum_sp[readsum_sp$nreads < 10,]
+
+jpeg("5_geom_bar_total_reads_bySpecies.jpeg",width=6,height=6,units="in",res=300)
+ggplot(readsum_sp, aes(x = sorted, y = nreads)) + 
+  geom_bar(stat = "identity", color = "grey", alpha = 0.7) + 
+  scale_y_log10() + 
+  # facet_wrap(~type, 1, scales = "free") +
+  labs(
+    title = "Total number of reads by species",
+    x = "Species",       # <-- títol de l'eix X
+    y = "Number of reads" # pots canviar també el títol de l'eix Y
+  ) +
+  theme_classic() +
+  theme(
+    plot.title = element_text(size = 16), 
+    axis.title.x = element_text(size = 14),
+    axis.title.y = element_text(size = 14),
+    axis.text.x = element_text(size = 12, hjust = 1),
+    axis.text.y = element_text(size = 12)
+  )
+ 
+dev.off()
+```
+
+## c by sample
+
+```{r}
+
+# Per mostra -  
+readsum_sam <- readsumsdf[readsumsdf$type == "SampleID", ]
+
+summary(readsum_sam$nreads)
+# Min.   1st Qu.    Median      Mean   3rd Qu.      Max. 
+#  896951  5966455  6465485  6462168  7015278 10118737 
+
+
+# mostra eliminada
+readsum_sam[readsum_sam$nreads < 3000000,  ]
+
+readsum_sam[rownames(readsum_sam) == "321140523",  ]
+# 321140523 896950.7   1300 SampleID - la resta te > 2 millons
+class(readsum_sam)
+dim(readsum_sam)
+
+```
+
+```{r}
+# plot densitat
+nsam<-sample_sums(ps_gcat_specie)
+qplot(nsam,geom="histogram",bins = 30,main="Reads by Sample",xlab="Reads",ylab="Samples") +theme_classic()
+
+
+
+jpeg("5_geom_bar_total_reads_bySample.jpeg",width=6,height=6,units="in",res=300)
+ggplot(data = data.frame(nsam), aes(x = nsam)) +
+  geom_histogram(bins = 40, fill = "grey", color = "white", alpha = 0.7) +
+  labs(
+    title = "Reads by Sample",
+    x = "Reads",
+    y = "Samples"
+  ) +
+ theme_classic()+
+  theme(
+    plot.title = element_text(size = 16), # Augmentar mida del títol
+    axis.title.x = element_text(size = 14), # Augmentar mida del títol de l'eix X
+    axis.title.y = element_text(size = 14), # Augmentar mida del títol de l'eix Y
+    axis.text.x = element_text(size = 12,  hjust = 1), # Augmentar mida de les etiquetes X
+    axis.text.y = element_text(size = 12))
+dev.off()
+
+
+
+```
+
+
+
+
+
+# 2_OTU
+
+
+```{r}
+
+# Crear el barplot per OTU
+
+otu_table <- as.data.frame(otu_table(ps_gcat_specie))
+nsam<-colSums(phyloseq::otu_table(ps_gcat_specie)>0)
+ntax<-rowSums(phyloseq::otu_table(ps_gcat_specie)>0)
+
+qplot(nsam,geom="histogram",bins = 15,main="Richness (OTUs per Sample)",xlab="OTUs",ylab="Samples")+theme_classic()
+qplot(ntax,geom="histogram",bins = 15,main="Richness (OTUs per species)",xlab="OTUs",ylab="Species")+theme_classic()
+
+
+
+ggplot()+aes(nsam)+geom_histogram(binwidth=20,fill="darkslateblue",col="white")+
+  #scale_x_continuous(breaks=seq(0,500,100),lim=c(0,500))+
+  theme_classic()+
+  xlab("OTUs")+ylab("Samples")
+
+
+
+```

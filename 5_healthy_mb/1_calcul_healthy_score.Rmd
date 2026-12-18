@@ -1,0 +1,408 @@
+---
+title: "Diversity analysis"
+date: "`r format(Sys.time(), '%d %B %Y')`"
+output:
+  html_document:
+    df_print: paged
+    toc: true
+    toc_depth: 3
+    toc_float: true
+---
+
+Eris 4.3.3 [1] "/usr/local/lib/R/site-library"
+
+# OBJECTIU
+
+Generació de un score de bona / mala salut:
+
+
+Com definer la variable
+Absència de malalties cròniques. 
+	[Cardiobascular disease] +2
+	[Digestive diseases] +2
+	[Diabetes] +2
+	[Autoimmune diseases] +2
+	[Respiratory diseases] +2
+	[cancer] +3
+ Absència factors de risk (HTA, BMI - obesitat, colesterol etc.). 
+	[HTA] +1
+	[Hypercholesterolemias] +1
+	[BMI - obesitat] 1 obesitat >30 / +0.5 sobrepes = 25 - 30
+	
+Estil de vida saludable (nivells adequats d'activitat física, dieta equilibrada, etc.).
+[activitat fisica] mets_semana - 
+inactive (<3.75 MET-h/week),  +1
+low volume (3.75–7.49 MET-h/week),  +0.5
+moderate volume (7.50~16.49 MET-h/week),  +0
+high volume (16.50~25.49 MET-h/week) +0
+very high volume (≥25.50 MET-h/week) +0
+
+
+[score dieta] - +0.5 medium +1 low (a dividir per quartils)
+[Alcohol consumption] 0 = < 1-2 begudes per dia?    +0.5 =1-2   +1 => abusiu >2dia  
+[Smoking status]
+	current +1
+	former > 10 anys fumant & <5 stop fuma +0.5
+	former > 10 anys fumant~& >5 stop fuma +0.25
+	former < 10 anys & < 5 stop fuma + 0.25
+	former < 10 anys fumant & > 5 ansy +0.5
+
+
+
+
+```{r include=FALSE}
+
+
+library(phyloseq)
+library(zCompositions)
+
+library(compositions)
+library(vegan)
+library(ecodist)
+library(microbiome)
+library(ggplot2)
+library(ggrepel)
+
+library(openxlsx)
+
+library(microViz)
+
+library(ggpubr)
+
+
+#library(ALDEx2) no l'he pogut intalar
+```
+
+
+
+```{r warning=FALSE}
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/normalization.R")
+source("/mnt/hydra/ubs/shared/projects/microbiome/pipelines/K_similarity.R")
+
+```
+
+
+################################
+# 0 Càrrega de les dades  
+################################
+
+```{r}
+phylo<-readRDS("/mnt/hydra/ubs/shared/projects/microbiome/GCATmb/1_preprocessing/6_post_kraken/GCAT_phyloseqobject_BEC_net.rds")
+
+
+sample_data <- readRDS("../4_diversity_analysis/covariates_diversity_all.rds")
+
+```
+
+
+```{r}
+# refer variables disease perque no inclogui cancers
+
+sample_data$Digestive_disease_rv24 <- c(NA)
+sample_data$Digestive_disease_rv24[sample_data$Helicobacter_rv24 == "Yes" | sample_data$IBD == "Yes" | sample_data$adenoma_polyp_rv24 == "Yes"  ] <- "Yes"  
+
+
+sample_data$Breast_disease_rv24 <- c(NA)
+sample_data$Breast_disease_rv24[sample_data$Fibroadenoma_rv24 == "Yes" | sample_data$Breast_cyst_rv == "Yes" | sample_data$Breast_other == "Yes" ] <- "Yes"  
+
+
+```
+
+
+```{r}
+
+
+sample_table <- sample_data[,c( "bmi", "Alcohol_consumption" , "smoking_habit_rv",  "HTA_rv24" , "phyA_mets_week_rv", "Sedentarisme_laborable_tiempo_fw",  "Hypercholesterolemia_rv24","Diabetes_rv24",   "Digestive_disease_rv24", "Cardiobascular_disease_rv24",    "Autoimmune_diseases_rv24",  "Respiratory_diseases_rv24", "cancer_rv24",  "diet_score_weighted", "Breast_disease_rv24", "diet_score_weighted"  )] 
+
+
+sample_data
+
+```
+
+
+
+
+
+################################
+# 1 heatlhy score
+################################
+
+
+
+
+## a - malalties cròniques. 
+
+	[Cardiobascular disease] +2
+	[Digestive diseases] +2
+	[Diabetes] +2
+	[Autoimmune diseases] +2
+	[Respiratory diseases] +2
+	[Breast diseases]  +2
+  [cancer] +3
+
+```{r}
+# [Cardiobascular disease] +2
+heatlhy_score <- sample_table
+
+
+heatlhy_score$cardio_d_score <- NA
+heatlhy_score$cardio_d_score[sample_table$Cardiobascular_disease_rv24 == "Yes"] <- 2
+
+
+# [Digestive diseases] +2
+## "Helicobacter"                "Chron"                       "Colitis"      
+heatlhy_score$digestive_d_score <- NA
+heatlhy_score$digestive_d_score[sample_table$Digestive_disease_rv24 == "Yes" ] <- 2
+
+
+# [Diabetes] +2
+heatlhy_score$Diabetes_score <- NA
+heatlhy_score$Diabetes_score[sample_table$Diabetes_rv24 == "Yes"] <- 2
+
+
+# [Autoimmune diseases] +2
+heatlhy_score$Autoimmune_d_score <- NA
+heatlhy_score$Autoimmune_d_score[sample_table$Autoimmune_diseases_rv == "Yes"] <- 2
+
+
+# [Respiratory diseases] +2
+heatlhy_score$Respiratory_d_score <- NA
+heatlhy_score$Respiratory_d_score[sample_table$Respiratory_diseases_rv2 == "Yes"] <- 2
+
+
+
+#	 "Breast_other"     +2
+heatlhy_score$Breast_d_score <- NA
+heatlhy_score$Breast_d_score[sample_table$Breast_disease_rv24 == "Yes"] <- 2
+
+
+#	[cancer] +3
+heatlhy_score$cancer_score <- NA
+heatlhy_score$cancer_score[sample_table$cancer_rv24 == "Yes" ] <- 3
+```
+
+
+## b - Risk factors  (HTA, BMI - obesitat, colesterol etc.). 
+	[HTA] +1
+	[Hypercholesterolemias] +1
+	[BMI - obesitat] 1 obesitat >30 / +0.5 sobrepes = 25 - 30
+
+```{r}
+# [[HTA] +1
+heatlhy_score$HTA_score <- NA
+heatlhy_score$HTA_score[sample_table$HTA_rv24 == "Yes"] <- 1
+
+# [Hypercholesterolemias] +1
+heatlhy_score$hypercol_score <- NA
+heatlhy_score$hypercol_score[sample_table$Hypercholesterolemia_rv24 == "Yes"] <- 1
+
+
+
+# [BMI - obesitat] 1 obesitat >30 / +0.5 sobrepes = 25 - 30
+
+# 3 ] <- "Overweight"
+# 4 ] <- "Obesity"
+
+heatlhy_score$BMI_score <- NA
+heatlhy_score$BMI_score[sample_table$bmi == "Overweight"] <- 0.5
+heatlhy_score$BMI_score[sample_table$bmi == "Obese"] <- 1
+```
+
+
+
+
+## c - Estil de vida saludable (nivells adequats d'activitat física, dieta equilibrada, etc.).
+
+[activitat fisica] mets_semana - 
+    inactive (<3.75 MET-h/week),  +1
+    low volume (3.75–7.49 MET-h/week),  +0.5
+    moderate volume (7.50~16.49 MET-h/week),  +0
+    high volume (16.50~25.49 MET-h/week) +0
+    very high volume (≥25.50 MET-h/week) +0
+
+
+[dieta_score] - +0.5 medium +1 low
+
+[Alcohol consumption] 0 = < 1-2 begudes per dia?    +0.5 =1-2   +1 => abusiu >2dia  
+
+[Smoking status]
+	current +1
+	former > 10 anys fumant & <5 stop fuma +0.5
+	former > 10 anys fumant~& >5 stop fuma +0.25
+	former < 10 anys & < 5 stop fuma + 0.25
+	former < 10 anys fumant & > 5 ansy +0.5
+
+```{r}
+# [[activitat fisica] mets_semana - 
+    # inactive (<3.75 MET-h/week),  +1
+    # low volume (3.75–7.49 MET-h/week),  +0.5
+    # moderate volume (7.50~16.49 MET-h/week),  +0
+    # high volume (16.50~25.49 MET-h/week) +0
+    # very high volume (≥25.50 MET-h/week) +0
+
+summary(sample_table$phyA_mets_week_rv) # no està clar que determina aquesta variable, ni si la seguent divisio esta bé
+    # inactive (<40 ),  +1
+    # llugera (>40 – 65),  +0.5
+    # moderate (>65 - 100 ),  +0
+    # high  (>100) +0
+    
+
+heatlhy_score$phy_act_score <- NA
+heatlhy_score$phy_act_score[sample_table$phyA_mets_week_rv <= 40] <- 1
+heatlhy_score$phy_act_score[sample_table$phyA_mets_week_rv > 40 & sample_table$phyA_mets_week_rv <= 65] <- 0.5
+
+
+table(heatlhy_score$phy_act_score)
+
+
+      
+```
+
+```{r}
+# Sedentarisme_laborable_tiempo_fw - bo
+# Temps assegut o reclinat en un dia laborable
+
+
+```
+
+
+
+```{r}
+# dieta_score 
+summary(sample_table$diet_score_weighted)
+     
+#  Min. 1st Qu.  Median    Mean 3rd Qu.    Max. 
+# -17.607   4.786   8.643   9.287  13.286  39.714 
+
+# Exemple amb un vector diet_score
+diet_score <- c(sample_table$diet_score_weighted)  # Aquí poses les teves dades reals
+
+# Calcula els quartils
+quartils <- quantile(diet_score, probs = seq(0, 1, 0.25), na.rm = TRUE)
+
+# Crea variable categòrica per quartils
+diet_quartils <- cut(
+  diet_score,
+  breaks = quartils,
+  include.lowest = TRUE,
+  labels = c("Q1 (baix)", "Q2", "Q3", "Q4 (alt)")
+)
+
+# Mira la taula de freqüències
+table(diet_quartils)
+
+sample_table$diet_score_weighted_categoric <- diet_quartils
+
+    
+
+heatlhy_score$diet_score <- NA
+heatlhy_score$diet_score[sample_table$diet_score_weighted_categoric == "Q1 (baix)"] <- 1
+heatlhy_score$diet_score[sample_table$diet_score_weighted_categoric == "Q2"  ] <- 0.5
+
+
+table(heatlhy_score$diet_score)
+
+
+      
+```
+
+
+
+
+```{r}
+# [Alcohol consumption] 0 = 
+
+# current 1
+# former 0.5
+
+
+
+
+heatlhy_score$Alcohol_score <- NA
+heatlhy_score$Alcohol_score[sample_table$Alcohol_consumption == "Former" ] <- 0.5
+heatlhy_score$Alcohol_score[sample_table$Alcohol_consumption == "Current" ] <- 1
+
+
+table(heatlhy_score$Alcohol_score)
+
+
+      
+```
+
+
+```{r}
+# [Smoking status]
+# 	current +1
+# 	former  +0.5
+
+heatlhy_score$Smoking_score <- NA
+heatlhy_score$Smoking_score[sample_table$smoking_habit_rv == "smoker" ] <- 1
+heatlhy_score$Smoking_score[sample_table$smoking_habit_rv == "ex-smoker" ] <- 0.5
+
+
+table(heatlhy_score$Smoking_score)
+
+```
+
+
+
+## merge
+
+```{r}
+heatlhy_score$unheatlhy_score <-  rowSums(heatlhy_score[, c(17:30)], na.rm = TRUE)
+
+table(heatlhy_score$unheatlhy_score)
+
+
+
+colnames(heatlhy_score)
+```
+
+```{r}
+summary(heatlhy_score$unheatlhy_score)
+# Puntuació de risc final:
+# 0-3 punts: Healthy.
+# 4-7 punts: Moderate
+# 8 o més punts: Unhealthy.
+
+heatlhy_score$unheatlhy_var <- NA
+# heatlhy_score$unheatlhy_var[heatlhy_score$unheatlhy_score < 3 ] <- "Healthy"
+# heatlhy_score$unheatlhy_var[heatlhy_score$unheatlhy_score >= 3 & heatlhy_score$unheatlhy_score <= 6 ] <- "Moderate" 
+# heatlhy_score$unheatlhy_var[heatlhy_score$unheatlhy_score > 6 ] <- "Unhealthy"
+
+# Suposant que el vector es diu unhealthy_score_vector
+
+
+
+ # Calculate cut points at 33% and 66%
+cuts <- quantile(heatlhy_score$unheatlhy_score , probs = c(0, 1/3, 2/3, 1))
+
+# Create factor with 3 categories labeled accordingly
+unhealthy_cat <- cut(heatlhy_score$unheatlhy_score ,
+                     breaks = cuts,
+                     include.lowest = TRUE,
+                     labels = c("Healthy", "Intermediate", "Unhealthy"))
+
+
+
+
+table(unhealthy_cat )
+# nhealthy_cat
+#      Healthy Intermediate    Unhealthy 
+#          439          492          361 
+heatlhy_score$unheatlhy_var <- unhealthy_cat
+
+```
+
+
+```{r}
+heatlhy_score <- heatlhy_score[, c(31:32)]
+#saveRDS(heatlhy_score[, c(34:35)], "heatlhy_score.rds")
+saveRDS(heatlhy_score, "heatlhy_score.rds")
+
+
+```
+
+
+
+
